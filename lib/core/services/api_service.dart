@@ -997,6 +997,39 @@ class ApiService {
       'GET',
       '/api/studio/flashcard-decks/$deckId/next?sessionId=${Uri.encodeQueryComponent(sessionId)}',
     );
+    return _flashNextDe(json);
+  }
+
+  /// Responder con `/answer` (registrar y traer la siguiente en una petición, etapa C2 del plan de
+  /// flashcards). En false, la pantalla vuelve a `/log` + `/next`, que el servidor sigue sirviendo.
+  static bool usarAnswer = true;
+
+  /// Registra el repaso (como [logFlashcard]) y trae la siguiente tarjeta (como [getNextFlashcard]) en UNA
+  /// petición: un viaje en vez de dos, y dos a la base de datos en vez de nueve. Todo o nada en el
+  /// servidor: si falla, la respuesta no queda a medias y se puede volver a pulsar.
+  Future<FlashNext> answerFlashcard({
+    required String deckId,
+    required int deckItemId,
+    required int grade,
+    required String sessionId,
+    int timeSpent = 0,
+  }) async {
+    final json = await _request(
+      'POST',
+      '/api/studio/flashcard-decks/$deckId/answer',
+      body: {
+        'deckItemId': deckItemId,
+        'grade': grade,
+        'sessionId': sessionId,
+        'timeSpent': timeSpent,
+      },
+    );
+    final next = json['next'];
+    return _flashNextDe(next is Map ? Map<String, dynamic>.from(next) : const <String, dynamic>{});
+  }
+
+  /// Lo que devuelven `/next` y la parte `next` de `/answer`: la tarjeta, o por qué no hay.
+  FlashNext _flashNextDe(Map<String, dynamic> json) {
     if (json['item'] is Map) {
       final item = Map<String, dynamic>.from(json['item'] as Map);
       final card = item['flashcard'] is Map ? Map<String, dynamic>.from(item['flashcard'] as Map) : const <String, dynamic>{};

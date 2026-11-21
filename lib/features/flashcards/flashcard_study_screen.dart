@@ -150,20 +150,7 @@ class _FlashcardStudyScreenState extends State<FlashcardStudyScreen> with Silenc
     try {
       final res = await _api.getNextFlashcard(widget.deck.id, id);
       if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _busy = false;
-        if (res.kind == FlashNextKind.card) {
-          _card = res.card;
-          _preview = res.preview;
-          _shownAt = DateTime.now();
-          _showSource = false;
-        } else {
-          _card = null;
-          _finished = res.kind;
-        }
-      });
-      if (_finished != null) _alTerminar();
+      _mostrar(res);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -172,6 +159,26 @@ class _FlashcardStudyScreenState extends State<FlashcardStudyScreen> with Silenc
         _busy = false;
       });
     }
+  }
+
+  /// Enseña lo que viene después: la tarjeta siguiente o el final de la sesión. Lo usan `/next` (al
+  /// empezar y en el modo de antes) y `/answer`, que ya trae la siguiente.
+  void _mostrar(FlashNext res) {
+    setState(() {
+      _loading = false;
+      _busy = false;
+      _revealed = false;
+      if (res.kind == FlashNextKind.card) {
+        _card = res.card;
+        _preview = res.preview;
+        _shownAt = DateTime.now();
+        _showSource = false;
+      } else {
+        _card = null;
+        _finished = res.kind;
+      }
+    });
+    if (_finished != null) _alTerminar();
   }
 
   void _alTerminar() {
@@ -195,21 +202,37 @@ class _FlashcardStudyScreenState extends State<FlashcardStudyScreen> with Silenc
 
     setState(() => _busy = true);
     HapticFeedback.lightImpact();
+    final segundos = DateTime.now().difference(_shownAt).inSeconds;
+    void apuntar() => setState(() {
+          _studied++;
+          _byGrade[grade] = (_byGrade[grade] ?? 0) + 1;
+          _undoStack.add((card: card, grade: grade));
+        });
     try {
-      await _api.logFlashcard(
-        deckId: widget.deck.id,
-        deckItemId: card.itemId,
-        grade: grade,
-        sessionId: id,
-        timeSpent: DateTime.now().difference(_shownAt).inSeconds,
-      );
-      if (!mounted) return;
-      setState(() {
-        _studied++;
-        _byGrade[grade] = (_byGrade[grade] ?? 0) + 1;
-        _undoStack.add((card: card, grade: grade));
-      });
-      await _next();
+      if (ApiService.usarAnswer) {
+        // Una petición: registra y trae la siguiente (etapa C2).
+        final res = await _api.answerFlashcard(
+          deckId: widget.deck.id,
+          deckItemId: card.itemId,
+          grade: grade,
+          sessionId: id,
+          timeSpent: segundos,
+        );
+        if (!mounted) return;
+        apuntar();
+        _mostrar(res);
+      } else {
+        await _api.logFlashcard(
+          deckId: widget.deck.id,
+          deckItemId: card.itemId,
+          grade: grade,
+          sessionId: id,
+          timeSpent: segundos,
+        );
+        if (!mounted) return;
+        apuntar();
+        await _next();
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);

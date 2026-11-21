@@ -126,6 +126,13 @@ class _FakeApi extends ApiService {
     grados.add(grade);
   }
 
+  // /answer = registrar + la siguiente, en una (etapa C2).
+  @override
+  Future<FlashNext> answerFlashcard({required String deckId, required int deckItemId, required int grade, required String sessionId, int timeSpent = 0}) async {
+    grados.add(grade);
+    return getNextFlashcard(deckId, sessionId);
+  }
+
   @override
   Future<({int deckItemId, Map<int, GradePreview> preview})?> undoFlashcardReview(String deckId, String sessionId) async {
     _deshecho = true;

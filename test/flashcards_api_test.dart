@@ -47,6 +47,38 @@ void main() {
     expect(espia.cuerpo, {'deckItemId': 7, 'grade': 3, 'sessionId': 's1', 'timeSpent': 12});
   });
 
+  test('/answer: registra y trae la siguiente en una petición (etapa C2)', () async {
+    var fin = false;
+    final espia = _Espia((_) => _json({
+          'ok': true,
+          'deckItemId': 7,
+          'grade': 3,
+          'srs': {'state': 1},
+          'next': fin
+              ? {'done': true}
+              : {
+                  'item': {
+                    'id': 8,
+                    'flashcard': {'id': 'f8', 'front': 'Anverso', 'back': 'Reverso', 'topic': 'Gota', 'level': 1},
+                    'preview': {
+                      '1': {'scheduledDays': 0, 'due': '2026-11-21T10:01:00.000Z'},
+                      '3': {'scheduledDays': 0, 'due': '2026-11-21T10:10:00.000Z'},
+                    },
+                  },
+                },
+        }));
+    final api = _api(espia);
+    final r = await api.answerFlashcard(deckId: 'd1', deckItemId: 7, grade: 3, sessionId: 's1', timeSpent: 12);
+    final req = espia.enviadas.single;
+    expect((req.method, req.url.path), ('POST', '/api/studio/flashcard-decks/d1/answer'));
+    expect(espia.cuerpo, {'deckItemId': 7, 'grade': 3, 'sessionId': 's1', 'timeSpent': 12});
+    expect(r.kind, FlashNextKind.card);
+    expect((r.card!.itemId, r.card!.front, r.card!.level), (8, 'Anverso', 1));
+    expect(r.preview.keys.toList(), [1, 3]);
+    fin = true;
+    expect((await api.answerFlashcard(deckId: 'd1', deckItemId: 8, grade: 4, sessionId: 's1')).kind, FlashNextKind.done);
+  });
+
   test('la sesión se abre con sus ajustes (escalera por defecto)', () async {
     final espia = _Espia((_) => _json({'sessionId': 'abc'}));
     final id = await _api(espia).startFlashcardSession('d1', 40, opciones: {'ladder': false, 'onlyStatus': 'failed', 'cardLimit': 20});
