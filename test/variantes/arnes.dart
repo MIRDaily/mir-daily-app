@@ -268,3 +268,10 @@ Future<void> tocar(WidgetTester tester, Finder f, {int veces = 10}) async {
   await tester.tap(f.first, warnIfMissed: false);
   await bombear(tester, veces);
 }
+
+/// Baja hasta que [f] se ve y espera a que la lista se pare: un toque sobre una lista que aún se
+/// desliza solo la frena.
+Future<void> bajarHasta(WidgetTester tester, Finder f, {Finder? lista, double paso = 300}) async {
+  await tester.scrollUntilVisible(f, paso, scrollable: lista ?? find.byType(Scrollable).first);
+  await bombear(tester, 8);
+}

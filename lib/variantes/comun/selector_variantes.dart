@@ -101,10 +101,10 @@ class PastillaVariantes extends StatefulWidget {
 
 class _PastillaVariantesState extends State<PastillaVariantes> {
   /// Posición como fracción del área libre: sobrevive a giros y a otros tamaños.
-  // Por defecto, a la derecha y abajo, justo encima del elemento principal de cada variante: arriba
-  // chocaba con los botones de las cabeceras, y en medio, con la zona del sobre.
+  // Por defecto, arriba a la derecha: las cabeceras de las tres variantes dejan ese hueco libre,
+  // queda lejos de la zona del sobre y no tapa el anillo de la B ni la barra de la C.
   double _fx = 1;
-  double _fy = 1;
+  double _fy = 0;
   bool _abierta = false;
   Offset? _arrastre;
 
@@ -117,7 +117,7 @@ class _PastillaVariantesState extends State<PastillaVariantes> {
       if (!mounted) return;
       setState(() {
         _fx = p.getDouble(PastillaVariantes._claveX) ?? 1;
-        _fy = p.getDouble(PastillaVariantes._claveY) ?? 1;
+        _fy = p.getDouble(PastillaVariantes._claveY) ?? 0;
       });
     }).catchError((_) {});
   }

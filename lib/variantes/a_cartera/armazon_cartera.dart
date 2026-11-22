@@ -441,30 +441,35 @@ class _CabeceraCartera extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(children: [
-      const Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text('Tu cartera', style: TextStyle(color: kInk, fontWeight: FontWeight.w900, fontSize: 26, letterSpacing: -0.6)),
-          SizedBox(height: 2),
-          Text('Toca una tarjeta para sacarla', style: TextStyle(color: kMuted, fontSize: 13)),
-        ]),
-      ),
-      GestureDetector(
-        key: const ValueKey('a.cartera.cerrar'),
-        onTap: onCerrar,
-        child: Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            shape: BoxShape.circle,
-            border: Border.all(color: kInk, width: 2),
-            boxShadow: inkShadow(3),
+    return Padding(
+      // A la derecha queda sitio para la pastilla A·B·C.
+      padding: const EdgeInsets.only(right: 84),
+      child: Row(children: [
+        GestureDetector(
+          key: const ValueKey('a.cartera.cerrar'),
+          onTap: onCerrar,
+          child: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(color: kInk, width: 2),
+              boxShadow: inkShadow(3),
+            ),
+            child: const Icon(Icons.keyboard_arrow_down_rounded, color: kInk),
           ),
-          child: const Icon(Icons.close_rounded, color: kInk),
         ),
-      ),
-    ]);
+        const SizedBox(width: 12),
+        const Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text('Tu cartera', style: TextStyle(color: kInk, fontWeight: FontWeight.w900, fontSize: 26, letterSpacing: -0.6)),
+            SizedBox(height: 2),
+            Text('Toca una tarjeta para sacarla', style: TextStyle(color: kMuted, fontSize: 13)),
+          ]),
+        ),
+      ]),
+    );
   }
 }
 

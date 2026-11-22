@@ -105,6 +105,8 @@ class PestanaTarjeta extends StatelessWidget {
                 (titulo ?? seccion.titulo).toUpperCase(),
                 style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12, letterSpacing: 1.4),
               ),
+              const SizedBox(width: 2),
+              const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: Colors.white),
             ]),
           ),
           const SizedBox(width: 12),
@@ -116,16 +118,8 @@ class PestanaTarjeta extends StatelessWidget {
               style: const TextStyle(color: kInk, fontWeight: FontWeight.w900, fontSize: 20, letterSpacing: -0.4),
             ),
           ),
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
-              border: Border.all(color: kInk, width: 2),
-            ),
-            child: const Icon(Icons.keyboard_arrow_down_rounded, color: kInk),
-          ),
+          // A la derecha queda sitio para la pastilla A·B·C.
+          const SizedBox(width: 84),
         ]),
       ),
     );
