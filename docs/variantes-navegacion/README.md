@@ -9,7 +9,8 @@ navegación completas que se cambian en caliente. El daily (sobre, preguntas, hi
 flutter build apk --release --target-platform android-arm64 -t lib/main_variantes.dart --dart-define=BUILD_LABEL=VARIANTES
 ```
 
-`lib/main.dart` sigue construyendo la app de siempre (`MainNavigation`).
+La APK queda en `apk/MIRDaily-variantes.apk` (la carpeta está en `.gitignore`). `lib/main.dart`
+sigue construyendo la app de siempre (`MainNavigation`).
 
 ---
 
@@ -25,35 +26,58 @@ flutter build apk --release --target-platform android-arm64 -t lib/main_variante
 
 La app es una cartera de pegatinas. Cada sección (Daily, Studio, Versus, Panel y Perfil) es una
 tarjeta física con borde de tinta y sombra dura. Al abrir, la del daily está fuera, a pantalla
-completa, y por abajo asoma el canto del montón con las demás. Tocas un lomo y esa tarjeta sale
-del montón mientras la anterior vuelve a él. Si arrastras el canto hacia arriba, se abre la cartera
-entera, con todas las tarjetas en cascada y un resumen vivo en cada una.
+completa, y por abajo asoma el canto del montón con las demás. Tocas un lomo y esa tarjeta crece
+desde él, mientras la anterior vuelve a su sitio. Arrastrar el canto hacia arriba (o tirar hacia
+abajo de la pestaña de una tarjeta) abre la cartera entera: las cinco en cascada, con un resumen
+vivo en cada una. Todo sigue al dedo con un muelle.
 
-**Qué la hace distinta.** No hay una barra que cambie de pantalla, sino objetos que se sacan y se
-guardan. Además, la cartera abierta es una vista general real de toda la app.
+**Qué la hace distinta.** No hay una barra que cambie de pantalla: hay objetos que se sacan y se
+guardan. La cartera abierta es una vista general real de toda la app.
+
+| Inicio | Salida del daily | Studio | Panel | Perfil | Herramienta |
+|---|---|---|---|---|---|
+| ![](capturas/A_1_inicio.png) | ![](capturas/A_2_salida_cartera.png) | ![](capturas/A_3_studio.png) | ![](capturas/A_4_panel.png) | ![](capturas/A_5_perfil.png) | ![](capturas/A_6_herramienta.png) |
 
 ### B · Órbita
 
-Un solo botón, el orbe, lo abre todo. Si lo tocas, las cinco secciones se despliegan en arco sobre
-él mientras el fondo se hunde en cristal oscuro. Si arrastras el dedo desde el orbe, sueltas sobre
-la sección que quieras. Si te quedas un instante sobre Studio, se abre un segundo arco con las ocho
-herramientas, así que cualquier herramienta queda a un solo gesto. Las secciones viven en
-profundidad: la que se va retrocede y la nueva llega hacia ti.
+Un solo botón, el orbe (con el aro del nivel y el globo de avisos), lo abre todo. Si lo tocas, las
+cinco secciones se despliegan en arco sobre él mientras el fondo se hunde en cristal oscuro. Si
+arrastras el dedo desde el orbe, sueltas sobre la sección que quieras. Si te quedas un instante
+sobre Studio, se abre un segundo arco con las ocho herramientas (cinco fuera y tres dentro), así
+que cualquier herramienta queda a un solo gesto, también desde el daily. Las secciones viven en
+profundidad: la que se va retrocede y la nueva llega hacia ti. Lo que viene del mundo de papel (el
+Panel, el carné, el progreso) entra como una «ventana encendida» en la noche.
 
 **Qué la hace distinta.** Se navega con un gesto que nace siempre del mismo punto, sin pantallas
 intermedias. Las secciones no están unas al lado de otras, sino unas delante de otras.
 
+| Inicio | Salida del daily | Arco de herramientas | Studio | Panel | Perfil | Herramienta |
+|---|---|---|---|---|---|---|
+| ![](capturas/B_1_inicio.png) | ![](capturas/B_2_salida_anillo.png) | ![](capturas/B_2b_arco_herramientas.png) | ![](capturas/B_3_studio.png) | ![](capturas/B_4_panel.png) | ![](capturas/B_5_perfil.png) | ![](capturas/B_6_herramienta.png) |
+
 ### C · Hoy
 
-Bajo el daily hay una barra «Buscar o ir a…». Si la tocas, se abre una paleta que encuentra
-cualquier destino de la app (herramientas, ajustes y acciones como «Crear sala» o «Recordatorio
-del daily») con solo escribir dos letras. Si la deslizas hacia arriba, sube «Hoy», una portada de
-periódico que se rehace cada día con lo pendiente: el daily, los resúmenes que tocan, las
-flashcards de hoy, el simulacro a tu medida, el MedGuess y la racha. Studio, Versus, Panel y Perfil
-son capítulos de su índice.
+Bajo el daily hay una barra: a la izquierda HOY (con el día del mes), en medio «Buscar o ir a…» y a
+la derecha tu avatar con el nivel y los avisos. Si tocas el buscador, se abre una paleta que
+encuentra cualquier destino de la app (herramientas, ajustes y acciones como «Crear sala de
+Versus» o «Notificaciones») con dos letras y sin tildes. Si deslizas la barra hacia arriba o
+tocas HOY, sube «Hoy», una portada de periódico que se rehace cada día con lo pendiente: el
+titular del daily, los resúmenes que tocan, las flashcards para hoy, el simulacro a tu medida y
+el MedGuess. Studio, Versus, Panel y Perfil son capítulos del índice y se apilan como páginas.
 
-**Qué la hace distinta.** No hay secciones fijas a las que ir. Hay una portada de hoy que propone
-y un buscador que llega a todo. «Lo que toca hoy» vive aquí, nunca en el Panel.
+**Qué la hace distinta.** No hay secciones fijas a las que ir. Hay una portada de hoy que propone y
+un buscador que llega a todo. «Lo que toca hoy» vive aquí, nunca en el Panel.
+
+| Inicio | Salida del daily | Paleta | Studio | Panel | Perfil | Herramienta |
+|---|---|---|---|---|---|---|
+| ![](capturas/C_1_inicio.png) | ![](capturas/C_2_salida_hoy.png) | ![](capturas/C_2b_paleta.png) | ![](capturas/C_3_studio.png) | ![](capturas/C_4_panel.png) | ![](capturas/C_5_perfil.png) | ![](capturas/C_6_herramienta.png) |
+
+En tablet apaisada (1280×800): ![A](capturas/A_7_tablet_studio.png) ![B](capturas/B_7_tablet_studio.png) ![C](capturas/C_7_tablet_studio.png)
+
+> Las capturas salen de `test/variantes/capturas_test.dart` (390×844, con dobles sin red y la fecha
+> fija en el 22/11/2026). Los datos que se ven (nivel 12, 9 días de racha, el Panel…) son de
+> prueba; en la APK todo es de producción, con tu cuenta. El sobre del daily sale en su estado
+> «¡Daily completado!», porque el juego de Flame no se pinta en un test.
 
 ---
 
@@ -69,8 +93,8 @@ stateDiagram-v2
     Cartera --> Tarjeta: tocar una tarjeta
     Cartera --> Daily: tocar la del daily / atrás
     Tarjeta --> Tarjeta: tocar otro lomo
-    Tarjeta --> Cartera: atrás / arrastrar la pestaña hacia abajo
-    Tarjeta --> Herramienta: tocar una ficha (push)
+    Tarjeta --> Cartera: atrás / tirar de la pestaña hacia abajo
+    Tarjeta --> Herramienta: tocar una ficha (crece desde ella)
     Herramienta --> Tarjeta: atrás
     state Tarjeta {
         Studio
@@ -90,10 +114,12 @@ stateDiagram-v2
     Anillo --> Herramientas: tocar Studio (segundo arco)
     Daily --> Seccion: arrastrar desde el orbe y soltar
     Daily --> Herramientas: arrastrar hasta Studio y esperar
-    Herramientas --> Herramienta: soltar / tocar (push)
+    Herramientas --> Herramienta: soltar / tocar
+    Herramientas --> Seccion: «Abrir Studio»
     Seccion --> Anillo: tocar el orbe
+    Seccion --> Herramienta: tocar una teja (transformación de contenedor)
     Seccion --> Daily: atrás
-    Anillo --> [*]: atrás cierra el anillo
+    Anillo --> Daily: atrás / tocar fuera
     state Seccion {
         Studio
         Versus
@@ -109,13 +135,14 @@ stateDiagram-v2
     [*] --> Daily: abrir la app
     Daily --> Paleta: tocar «Buscar o ir a…»
     Daily --> Hoy: deslizar la barra hacia arriba / botón HOY
+    Daily --> Perfil: tocar el avatar
     Hoy --> Capitulo: índice al pie de la portada
     Paleta --> Capitulo: elegir una sección
-    Paleta --> Herramienta: elegir una herramienta o un ajuste (push / hoja)
+    Paleta --> Herramienta: elegir una herramienta, un ajuste o una acción
     Hoy --> Herramienta: tocar una propuesta del día
     Capitulo --> Herramienta: tocar una entrada
     Capitulo --> Hoy: atrás
-    Hoy --> Daily: atrás / bajar la portada
+    Hoy --> Daily: atrás / ×  / botón DAILY
     state Capitulo {
         Studio
         Versus
@@ -128,117 +155,148 @@ stateDiagram-v2
 
 ## Cambiar de variante
 
-- Hay una pastilla **A·B·C**, discreta y arrastrable, arriba a la derecha. Su sitio se guarda.
-  Tócala para ver las tres letras y pulsa la que quieras.
+- Hay una pastilla **A·B·C**, discreta y arrastrable, arriba a la derecha (las cabeceras de las tres
+  le dejan el hueco). Si la sueltas, se pega al borde más cercano y su sitio se guarda. Tócala
+  para ver las tres letras y pulsa la que quieras.
 - También puedes mantener pulsado el elemento principal (el canto, el orbe o la barra).
-- O ir a **Perfil → Navegación** en cualquiera de las tres.
-- La última variante usada se guarda en `SharedPreferences` (`variantes.ultima`). La primera vez
-  es la A.
+- O ir a **Perfil → Navegación** en cualquiera de las tres (sustituye a «Barra de navegación»).
+- La última variante usada se guarda en `SharedPreferences` (`variantes.ultima`) y se lee antes del
+  primer fotograma. La primera vez es la A.
 - Cambiar de variante no cierra la sesión ni reinicia nada. Solo se cambia el armazón que cuelga de
-  `StartupGate`, y todos los providers de `MIRDailyApp` siguen siendo los mismos. La variante nueva
-  se monta en el daily.
+  `StartupGate`, y los providers de `MIRDailyApp` (sesión, daily, progreso, avisos…) son los mismos.
+  La vieja se va antes de que entre la nueva, para que nunca haya dos sobres de Flame montados, y
+  la nueva se monta en el daily. Lo prueba `contratos_test.dart`.
 
 ## Inventario: destino → camino en A, B y C
 
-Es la checklist completa de lo que hoy se alcanza desde `MainNavigation`. Cada fila la prueba
-`test/variantes/destinos_test.dart`, con toques reales sobre la interfaz de cada variante.
+Es la checklist completa de lo que hoy se alcanza desde `MainNavigation`. Cada fila es una prueba
+de `test/variantes/destinos_test.dart`, que recorre el camino con toques reales en las tres
+variantes: 40 × 3 = 120 pruebas, todas en verde.
 
 | # | Destino | A · Cartera | B · Órbita | C · Hoy |
 |---|---|---|---|---|
-| 1 | Sobre del daily (`QuizScreen`) | Al abrir; lomo «Daily» o su tarjeta en la cartera | Al abrir; satélite «Daily» o atrás | Al abrir; atrás desde Hoy |
+| 1 | Sobre del daily (`QuizScreen`) | Al abrir; lomo «Daily» o su tarjeta en la cartera | Al abrir; satélite «Daily» o atrás | Al abrir; botón DAILY de la barra; atrás desde Hoy |
 | 2 | Quiz del daily (`DailyQuizScreen`) | Abrir el sobre (sin cambios) | Igual | Igual |
-| 3 | Resultados / historias (`ResultsScreen`) | Al acabar, o «Ver resultados» en «¡Daily completado!» | Igual | Igual; también «Resultados de hoy» en Hoy y en la paleta |
+| 3 | Resultados / historias (`ResultsScreen`) | Al acabar, o «Ver resultados» en «¡Daily completado!» | Igual | Igual; también «Ver resultados» en el titular de Hoy y en la paleta |
 | 4 | «¡Daily completado!» → MedGuess | Botón del daily (sin cambios) | Igual | Igual |
-| 5 | Simulacro a tu medida (`abrirSimulacroAMedida`) | Tarjeta Studio → destacado | Studio → tarjeta destacada | Hoy → propuesta; capítulo Studio; paleta |
-| 6 | Progreso mensual | Tarjeta Studio | Studio | Capítulo Studio |
-| 7 | Aviso de resúmenes | Tarjeta Studio (si hay pendientes) | Studio (si hay) | Hoy (titular) y capítulo Studio |
-| 8 | Mazos (`DecksScreen`) | Studio → ficha | Studio → teja; arco de herramientas | Capítulo Studio; paleta |
-| 9 | Flashcards (`FlashcardsScreen`) | Studio → ficha | Studio; arco | Hoy (si hay para hoy); Studio; paleta |
-| 10 | Simulacros (`SimulacroScreen`) | Studio → ficha | Studio; arco | Studio; paleta |
-| 11 | Electros (`ElectrosHubScreen`) | Studio → ficha | Studio; arco | Studio; paleta |
-| 12 | Mapas mentales (`MapasScreen`) | Studio → ficha | Studio; arco | Studio; paleta |
-| 13 | Resúmenes (`ResumenesScreen`) | Studio → ficha | Studio; arco | Studio; paleta |
-| 14 | Biblioteca y guías (`LibraryScreen`) | Studio → ficha | Studio; arco | Studio; paleta |
-| 15 | Minijuegos (`MinijuegosScreen`) | Studio → ficha | Studio; arco | Studio; paleta |
-| 16 | GramSwipe | Studio → Minijuegos, o ficha directa | Studio → Minijuegos; arco | Paleta «GramSwipe»; Studio |
-| 17 | MedGuess | Studio → Minijuegos, o ficha directa | Studio → Minijuegos; arco | Hoy (reto del día); paleta |
-| 18 | Versus: crear sala / unirse con código / escanear QR | Tarjeta Versus (boleto) | Sección Versus | Capítulo Versus; paleta («Crear sala», «Unirse») |
+| 5 | Simulacro a tu medida (`abrirSimulacroAMedida`) | Tarjeta Studio → destacado | Studio → tarjeta destacada | Hoy → propuesta; capítulo Studio → destacado; paleta |
+| 6 | Progreso mensual | Tarjeta Studio (si hay datos) | Studio (si hay datos) | Capítulo Studio (si hay datos) |
+| 7 | Aviso de resúmenes | Tarjeta Studio (si hay pendientes) | Studio (si hay) | Hoy (primera propuesta) y capítulo Studio |
+| 8 | Mazos (`DecksScreen`) | Studio → ficha | Arco de herramientas; Studio → teja | Capítulo Studio → 01; paleta |
+| 9 | Flashcards (`FlashcardsScreen`) | Studio → ficha | Arco; teja | Hoy (si hay para hoy); Studio → 02; paleta |
+| 10 | Simulacros (`SimulacroScreen`) | Studio → ficha | Arco; teja | Studio → 03; paleta |
+| 11 | Electros (`ElectrosHubScreen`) | Studio → ficha | Arco; teja | Studio → 04; paleta («ecg») |
+| 12 | Mapas mentales (`MapasScreen`) | Studio → ficha | Arco; teja | Studio → 05; paleta |
+| 13 | Resúmenes (`ResumenesScreen`) | Studio → ficha | Arco; teja | Studio → 06; paleta |
+| 14 | Biblioteca y guías (`LibraryScreen`) | Studio → ficha | Arco; teja | Studio → 07; paleta («guías») |
+| 15 | Minijuegos (`MinijuegosScreen`) | Studio → ficha | Arco («Juegos»); teja | Studio → 08; paleta |
+| 16 | GramSwipe | Studio → «Juego rápido» | Studio → teja | Studio → enlace; paleta |
+| 17 | MedGuess | Studio → «Juego rápido» | Studio → teja | Hoy («Reto del día»); Studio; paleta |
+| 18 | Versus: crear sala / unirse con código / escanear QR | Tarjeta Versus (boleto) | Sección Versus | Capítulo Versus; paleta («Crear sala», «Unirse», «Escanear») |
 | 19 | Enlace de sala entrante (QR / WhatsApp) | Saca la tarjeta Versus y entra solo | Va a Versus y entra solo | Abre el capítulo Versus y entra solo |
-| 20 | Panel: progreso, la más fallada, esfuerzo, mapa de calor, puntos débiles (`PanelSection`) | Tarjeta Panel | Sección Panel | Capítulo Panel (Datos); paleta |
-| 21 | Escaparate Premium «Próximamente» | Perfil → «Hazte PRO» | Perfil → «Hazte PRO» | Capítulo Perfil; paleta |
+| 20 | Panel: progreso global, la más fallada, esfuerzo, mapa de calor y puntos débiles (`PanelSection`) | Tarjeta Panel | Sección Panel | Capítulo Panel; paleta |
+| 21 | Escaparate Premium «Próximamente» | Perfil → «Hazte PRO» | Perfil → «Hazte PRO» | Perfil → recuadro Premium; paleta |
 | 22 | Carné (`ProfileCard`), racha, récord y dailys | Tarjeta Perfil | Sección Perfil | Capítulo Perfil |
 | 23 | Anillo de nivel y nivel (`AnilloNivel`, `ProgressSection`) | Lomo de Perfil y tarjeta Perfil | Alrededor del orbe y en Perfil | Avatar de la barra y capítulo Perfil |
-| 24 | Editar avatar | Perfil → Cuenta | Perfil | Perfil; paleta |
-| 25 | Editar tus datos (`showProfileEditor`) | Perfil → Cuenta, o tocar la bio del carné | Perfil | Perfil; paleta |
-| 26 | Campos del carné | Tocar el carné | Tocar el carné | Tocar el carné |
-| 27 | Rehacer el perfil (`OnboardingScreen`) | Perfil → Cuenta | Perfil | Perfil; paleta |
-| 28 | Créditos de IA (`CreditosScreen`) | Perfil → Cuenta | Perfil | Perfil; paleta |
-| 29 | Inbox (`AvisosScreen`) y globo | Perfil → Cuenta; globo en el lomo de Perfil | Perfil; globo en el orbe | Globo en la barra (abre Inbox); paleta |
-| 30 | Ayuda (FAQ) | Perfil → Cuenta (hoy no hace nada en la app real; aquí avisa «próximamente») | Igual | Igual |
-| 31 | Notificaciones (recordatorio del daily) | Perfil → Preferencias | Perfil | Perfil; paleta |
-| 32 | Privacidad y eliminar cuenta (`openPrivacySheet`) | Perfil → Preferencias | Perfil | Perfil; paleta |
-| 33 | Barra de navegación → **Navegación (variante A·B·C)** | Perfil → Preferencias | Perfil | Perfil; paleta |
-| 34 | Tutoriales (interruptor y volver a verlos) | Perfil → Preferencias | Perfil | Perfil; paleta |
-| 35 | Novedades (sello del build) | Perfil → Preferencias | Perfil | Perfil; paleta |
-| 36 | Apertura del sobre | Perfil → Jugabilidad | Perfil | Perfil; paleta |
-| 37 | Música de fondo y volumen | Perfil → Sonido | Perfil | Perfil; paleta |
-| 38 | Música de la pantalla de carga | Perfil → Sonido | Perfil | Perfil; paleta |
-| 39 | Simular metas cumplidas (solo con el sello visible) | Perfil → Pruebas | Perfil | Perfil; paleta |
-| 40 | Cerrar sesión | Perfil, al pie | Perfil, al pie | Perfil, al pie; paleta |
+| 24 | Editar avatar | Perfil → Cuenta; tocar la foto del carné | Igual | Igual; paleta |
+| 25 | Editar tus datos (`showProfileEditor`) | Perfil → Cuenta; tocar la bio del carné | Igual | Igual; paleta |
+| 26 | Campos del carné | El engranaje del carné | Igual | Igual |
+| 27 | Rehacer el perfil (`OnboardingScreen`) | Perfil → Cuenta | Igual | Igual; paleta |
+| 28 | Créditos de IA (`CreditosScreen`) | Perfil → Cuenta | Igual | Igual; paleta |
+| 29 | Inbox (`AvisosScreen`) y su globo | Perfil → Cuenta; globo en el lomo de Perfil | Perfil; globo en el orbe | Perfil; globo en el avatar de la barra; paleta |
+| 30 | Ayuda (FAQ) | Perfil → Cuenta | Igual | Igual; paleta |
+| 31 | Notificaciones (recordatorio del daily) | Perfil → Preferencias | Igual | Igual; paleta |
+| 32 | Privacidad y eliminar cuenta (`openPrivacySheet`) | Perfil → Preferencias | Igual | Igual; paleta |
+| 33 | «Barra de navegación» → **Navegación (variante A·B·C)** | Perfil → Preferencias | Igual | Igual; paleta |
+| 34 | Tutoriales (interruptor y volver a verlos) | Perfil → Preferencias | Igual | Igual; paleta |
+| 35 | Novedades (sello del build) | Perfil → Preferencias | Igual | Igual; paleta |
+| 36 | Apertura del sobre | Perfil → Jugabilidad | Igual | Igual; paleta |
+| 37 | Música de fondo y volumen | Perfil → Sonido | Igual | Igual; paleta |
+| 38 | Música de la pantalla de carga | Perfil → Sonido | Igual | Igual; paleta |
+| 39 | Simular metas cumplidas (solo con el sello visible) | Perfil → Pruebas | Igual | Igual; paleta |
+| 40 | Cerrar sesión | Perfil, al pie | Igual | Igual; paleta |
 
-**Contratos que se mantienen en las tres** (en `lib/variantes/comun/`):
+«Ayuda (FAQ)» no hace nada en la app de siempre (su `onTap` está vacío). En las variantes abre una
+hoja que dice que llega pronto y remite a los tutoriales. Lo mismo ocurre con el botón de
+compartir de la cabecera del Perfil, que tampoco hace nada y no se ha llevado.
 
-- `QuizScreen(onPackStateChanged:, isVisible:, justOnboarded:)` y `isVisible` solo es verdadero
-  con el daily a la vista. Ningún gesto de navegación nace en la zona del sobre: los tres elementos
-  principales están en el borde de abajo, por debajo de la leyenda de siglas, que deja 104 px.
-- `justOnboarded`. La entrada marcada y lenta del sobre y del elemento principal se hace solo esa
-  vez.
-- `pestanaPedida`. Cada variante traduce `studio`, `versus`, `quiz`, `premium` y `perfil` a su
+## Contratos que se mantienen en las tres
+
+Los prueba `test/variantes/contratos_test.dart` (47 pruebas).
+
+- **`QuizScreen(onPackStateChanged:, isVisible:, justOnboarded:)`.** `isVisible` solo es verdadero
+  con el daily a la vista: en la A, con su tarjeta fuera; en la B, con el daily delante y el anillo
+  cerrado; en la C, sin páginas encima. Ningún gesto de navegación nace en la zona del sobre: los
+  tres elementos principales van en el borde de abajo, por debajo de la leyenda de siglas (que
+  deja 104 px). Arrastrar desde el sobre en las cuatro direcciones no cambia nada.
+- **`justOnboarded`.** La entrada marcada y lenta del sobre y del elemento principal se hace solo
+  con la primera variante que se ve.
+- **`pestanaPedida`.** Cada variante traduce `studio`, `versus`, `quiz`, `premium` y `perfil` a su
   destino. `premium` lleva al Panel.
-- Tutoriales. `anclaNavPestanas` está en el elemento principal de cada variante, y
-  `anclaStudioSimulacro`, `anclaStudioMazos`, `anclaStudioFlashcards` y `anclaStudioSimulacros`, con
-  `TutorialListo(tutorialStudio)`, en cada portada de Studio.
-- `PopScope`. Con un tutorial o una celebración encima, el atrás no cierra la app. Con un tutorial
-  abierto, lo salta. Fuera de eso, el atrás sube un nivel dentro de la variante y solo en el daily
-  deja salir.
-- Avisos. El contador se refresca al volver a la app y el globo se ve siempre en el elemento
+- **Tutoriales.** `anclaNavPestanas` está en el elemento principal de cada variante (una sola vez),
+  y `anclaStudioSimulacro`, `anclaStudioMazos`, `anclaStudioFlashcards` y
+  `anclaStudioSimulacros`, con `TutorialListo(tutorialStudio)`, en cada portada de Studio.
+- **`PopScope`.** Con un tutorial o una celebración encima, el atrás no cierra la app; con un
+  tutorial abierto, lo salta. Fuera de eso, el atrás sube un nivel dentro de la variante: en la A,
+  tarjeta → cartera → daily; en la B, anillo o sección → daily; en la C, capítulo → Hoy → daily.
+  Solo en el daily deja salir.
+- **Avisos.** El contador se refresca al volver a la app y el globo se ve siempre en el elemento
   principal.
-- Primer arranque. Se sigue haciendo la pregunta de los recordatorios del daily, una sola vez por
-  arranque aunque cambies de variante.
-- Rendimiento. Lo que no se ve lleva `TickerMode` apagado. Las secciones se montan la primera vez
-  que se ven y luego se conservan. Ningún gesto reconstruye las pantallas: las animaciones mueven
-  hijos ya construidos. El Panel no pide nada hasta que se ve.
-- Tablet y horizontal. A pone el canto en vertical a la izquierda. B mantiene el orbe y limita el
-  radio del arco. C centra la barra y pone Hoy a dos columnas.
-- Enlaces de sala de Versus. Antes, la pestaña Versus vivía montada al lado del daily y consumía el
-  enlace. Ahora lo escucha el armazón común y lleva a Versus en cualquier variante.
+- **Primer arranque.** Se sigue haciendo la pregunta de los recordatorios del daily, una sola vez
+  por arranque aunque cambies de variante.
+- **Rendimiento.**
+  - Lo que no se ve lleva `TickerMode` apagado y `Offstage`.
+  - Las secciones se montan la primera vez que se ven y luego se conservan.
+  - Ningún gesto reconstruye las pantallas: las animaciones mueven hijos ya construidos y la
+    estructura de cada capa es fija, así que tampoco se desmonta nada.
+  - El Panel no pide nada hasta que se ve.
+  - El cristal de la B no usa `BackdropFilter` por tarjeta; solo hay uno, a pantalla completa, y
+    solo mientras el anillo está abierto.
+- **Tablet y horizontal.** La A pone el canto en vertical a la izquierda, como el raíl de siempre.
+  La B mantiene el orbe y limita el radio del arco. La C centra la barra (560 px como máximo). Las
+  tres están probadas sin desbordes a 360×640, 1280×800 y 800×1280.
+- **Enlaces de sala de Versus.** Antes, la pestaña Versus vivía montada al lado del daily y consumía
+  el enlace. Ahora lo escucha el armazón común, que lleva a Versus y entra en cualquier variante.
+- **Red.** No hay clientes nuevos. Versus, resúmenes y flashcards usan los servicios de siempre
+  (`ApiService`, `ResumenesApi`, `VersusApi`).
 
 **Textos de los tutoriales que no casan del todo** (no se han tocado los guiones):
 
 - `daily.v2`, cierre: «En la barra está todo lo demás. Según vayas entrando en cada pestaña…». En A
-  señala el canto de la cartera, en B el orbe y en C la barra de búsqueda. En C casa bien, pero en A
-  y B no hay barra ni pestañas.
-- `daily.v2`, despedida: «…enciéndeme en tu Perfil, en Preferencias». En las tres variantes el
-  interruptor está en Perfil, en la sección de preferencias, así que casa.
+  señala el canto de la cartera y en B el orbe; en la C la barra existe y casa. En A y B no hay
+  barra ni pestañas.
+- `studio.v3`: «Esto es el Studio…» casa en las tres. En la C, «el Studio» es el capítulo 2.
+- `daily.v2`, despedida: «…enciéndeme en tu Perfil, en Preferencias». En las tres el interruptor
+  está en Perfil → Preferencias, así que casa.
 
 ## Librerías
 
 | Paquete | Para qué | Por qué |
 |---|---|---|
-| `animations` 2.x (Flutter team) | `SharedAxisTransition` en Z de B (secciones en profundidad), `FadeThroughTransition` al cambiar de variante | Es Dart puro, sin código nativo, y hace transiciones Material con sentido espacial. Además ya estaba en la caché de pub |
+| `animations` 2.2.0 (equipo de Flutter) | B: `OpenContainer`, la transformación de contenedor de las tejas de Studio en su herramienta. C: `showModal` con `FadeScaleTransition` para la paleta | Es Dart puro, sin código nativo, y hace transiciones Material con sentido espacial. Además ya estaba en la caché de pub. Compila en release arm64 |
 
-El resto sale del propio Flutter: `SpringSimulation` para los muelles de A, `BackdropFilter` para
-el cristal de B, `Transform` 3D para la profundidad, y `HapticFeedback`. No se ha añadido ninguna
-fuente: las tres usan Lexend, que ya viene empaquetada. La C consigue el aire editorial con
-tamaños, pesos, versalitas, filetes y numeración, no con una fuente nueva. No se descarga nada en
-tiempo de ejecución.
+El resto sale del propio Flutter:
+
+- `SpringSimulation` para el muelle de la cartera (A).
+- Una ruta propia, `RutaEspacial`, que hace crecer la herramienta desde la ficha (A) o desde el
+  satélite (B).
+- `BackdropFilter` para el anillo (B).
+- `HapticFeedback` en lomos, satélites, cambios de variante y botones.
+
+No se ha añadido ninguna fuente: las tres usan Lexend, que ya venía empaquetada. La C consigue el
+aire editorial con tamaños, pesos, versalitas, filetes y numeración, no con una fuente nueva. No se
+descarga nada en tiempo de ejecución.
+
+`SharedAxisTransition` (eje Z) se descartó para la B: envuelve al hijo en un widget distinto al
+entrar y al salir, y eso desmontaba la sección. Con el sobre, eso habría reiniciado el daily. La
+profundidad de la B se hace a mano, con estructura fija.
 
 ## Cambios en ficheros existentes
 
 | Fichero | Cambio | Por qué |
 |---|---|---|
-| `lib/main.dart` | Parámetro opcional `armazon` en `MIRDailyApp` y `StartupGate`, que llega a `_OnboardingGate`. Si es `null`, se monta `MainNavigation` como siempre | Es la única forma de montar otro armazón detrás del login, la carga y el onboarding sin duplicar `StartupGate`. Con el valor por defecto, la app de siempre no cambia |
-| `pubspec.yaml` | Dependencia `animations` | Transiciones de B y del cambio de variante |
+| `lib/main.dart` | Parámetro opcional `armazon` (`ArmazonBuilder`) en `MIRDailyApp` y `StartupGate`, que llega a `_OnboardingGate`. Si es `null`, se monta `MainNavigation` como siempre | Es la única forma de montar otro armazón detrás del login, la carga y el onboarding sin duplicar `StartupGate`. Con el valor por defecto, la app de siempre no cambia |
+| `pubspec.yaml` / `pubspec.lock` | Dependencia `animations` | Ver «Librerías» |
 | `android/app/build.gradle.kts` | `applicationIdSuffix = ".variantes"` y `manifestPlaceholders["appLabel"] = "MIRDaily variantes"` | Para que conviva con «MIRDaily» y con «MIRDaily nueva» |
 | `android/app/src/main/AndroidManifest.xml` | `android:label="${appLabel}"` | Lo mismo |
 
@@ -247,23 +305,52 @@ No se ha tocado nada más de `lib/`. El daily (`lib/features/quiz`, `lib/feature
 intactos: `git diff --stat v7 -- …` sale vacío. B y C llevan su propio `Theme` envolviendo sus
 superficies, y el daily conserva el de la app.
 
+`lib/main_variantes.dart` repite el arranque de `main.dart` (servicios y plugins) para no tener que
+cambiar más `main.dart`. Si en `v7` se añade un servicio al arranque, hay que añadirlo también ahí.
+
+## Hallazgos de paso (no corregidos: son de la app de siempre)
+
+- `ResultsScreen` llama a `ProgressProvider.refresh()` dentro de su `initState`, y el provider avisa
+  en plena construcción. En modo depuración sale un aviso «setState() or markNeedsBuild() called
+  during build» (en release no se nota). Es código del daily congelado, así que no se ha tocado; el
+  test lo recoge y lo comprueba.
+- La hoja de Notificaciones del Perfil de siempre pone sus `ListTile` sobre una caja con color, y
+  Flutter avisa en depuración de que sus salpicaduras no se ven. La copia de las variantes usa un
+  `Material`.
+- Con dos o tres apps instaladas que registran el mismo esquema `com.mirdaily.app://auth-callback`,
+  Android puede preguntar con qué app volver del login de Google, o volver a otra. El login por
+  correo no depende del id. No se ha podido probar en el móvil (ver «Sin verificar»).
+
+## Calidad
+
+- `flutter analyze`: 0 errores y 295 avisos, los mismos que en `v7`. Ninguno es de `lib/variantes/`
+  ni de `test/variantes/`.
+- `flutter test`: 971 en verde (798 de siempre más 173 nuevos).
+  - `destinos_test.dart`: 120 pruebas, los 40 destinos × 3 variantes.
+  - `contratos_test.dart`: 47 pruebas.
+  - `capturas_test.dart`: 6 pruebas, que generan las 23 capturas.
+- Los tests usan dobles sin red. `ApiSinRed` hereda de `ApiService` con un cliente HTTP simulado
+  que contesta 503 a todo; el resto de clientes van por él. Además, el entorno de test de Flutter
+  devuelve 400 a cualquier otra conexión. Nunca se escribe en producción.
+
+## Sin verificar
+
+- No se ha instalado en el móvil: el 22/11/2026 no estaba conectado por USB. La APK está compilada
+  y lista.
+- El login con el id `.variantes` (sobre todo el de Google) no se ha probado en un dispositivo.
+- La fluidez a 120 Hz en el OnePlus no se ha medido. Está diseñado para ello (ver «Rendimiento»),
+  pero falta medirlo con el monitor de rendimiento en el teléfono.
+
 ## Estructura
 
 ```
 lib/main_variantes.dart              punto de entrada de la APK de variantes
 lib/variantes/
-  comun/                             armazón común, contratos, destinos, ajustes, Versus, selector
-  a_cartera/                         variante A
-  b_orbita/                          variante B
-  c_hoy/                             variante C
-test/variantes/                      tests (dobles sin red) y capturas
+  comun/                             armazón común, contratos, variante, pastilla, destinos,
+                                     ajustes, acciones de Versus, escaparate Premium, RutaEspacial
+  a_cartera/                         variante A: armazón (canto, cartera, muelle), kit y portadas
+  b_orbita/                          variante B: armazón (orbe, anillo, profundidad), tema y portadas
+  c_hoy/                             variante C: armazón (pila de páginas, barra), paleta, Hoy y capítulos
+test/variantes/                      arnés sin red, caminos, destinos, contratos y capturas
 docs/variantes-navegacion/capturas/  capturas generadas por los tests
 ```
-
-## Capturas
-
-Las capturas las generan los tests de captura (`test/variantes/capturas_test.dart`) a 390×844 y se
-guardan en `capturas/`. En cada variante hay seis: inicio, salida del daily, portada de Studio,
-Panel, Perfil y una herramienta abierta.
-
-(Se completa al final con las imágenes.)
