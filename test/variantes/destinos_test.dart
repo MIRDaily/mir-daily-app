@@ -149,7 +149,7 @@ final List<Destino> destinos = [
     expect(VersusLinks.instance.pendingPin.value, isNull, reason: 'el enlace se consume');
   }),
   Destino(20, 'Panel (PanelSection), sin pedir nada antes de verse', (tester, v, m) async {
-    bool pidioPanel() => m.red.pedidas.any((r) => r.url.path.endsWith('/api/stats/timeseries'));
+    bool pidioPanel() => m.api.pedidasPanel > 0;
     expect(pidioPanel(), isFalse, reason: 'el Panel no pide nada hasta verse por primera vez');
     await irA(tester, v, Seccion.panel);
     await bombear(tester, 4);

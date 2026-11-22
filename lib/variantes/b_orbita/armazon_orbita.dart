@@ -199,15 +199,27 @@ class _ArmazonOrbitaState extends State<ArmazonOrbita> with TickerProviderStateM
     return c + Offset(math.cos(ang) * r, -math.sin(ang) * r);
   }
 
+  /// El arco de herramientas va en dos filas: cinco fuera y tres dentro, para que no se pisen ni
+  /// las etiquetas en un móvil de 360.
+  static const List<int> _fuera = [0, 1, 2, 5, 6]; // Mazos, Flashcards, Simulacros, Resúmenes, Biblioteca
+  static const List<int> _dentro = [3, 4, 7]; // Electros, Mapas, Juegos
+
+  double _radioHerramientas(Size s) => math.min(math.min(s.width / 2 - 34, 176), s.height * 0.4);
+
   Offset _posHerramienta(int i, Size s, EdgeInsets pad, double t) {
-    final n = herramientasStudio.length;
-    const desde = math.pi * 0.93;
-    const hasta = math.pi * 0.07;
-    final ang = desde - (desde - hasta) * i / (n - 1);
-    final exterior = math.min(math.min(s.width / 2 - 34, 176), s.height * 0.4);
-    final r = (i.isEven ? exterior : exterior * 0.6) * t;
     final c = _centroOrbe(s, pad);
-    return c + Offset(math.cos(ang) * r, -math.sin(ang) * r);
+    final r = _radioHerramientas(s);
+    final double ang;
+    final double radio;
+    final fuera = _fuera.indexOf(i);
+    if (fuera >= 0) {
+      ang = math.pi * (165 - fuera * 37.5) / 180;
+      radio = r;
+    } else {
+      ang = math.pi * (135 - _dentro.indexOf(i) * 45) / 180;
+      radio = r * 0.58;
+    }
+    return c + Offset(math.cos(ang) * radio * t, -math.sin(ang) * radio * t);
   }
 
   int? _objetivo(Offset local, Size s, EdgeInsets pad) {
@@ -412,7 +424,7 @@ class _ArmazonOrbitaState extends State<ArmazonOrbita> with TickerProviderStateM
           onTap: _cerrarAnillo,
           child: BackdropFilter(
             filter: ui.ImageFilter.blur(sigmaX: 14 * t, sigmaY: 14 * t),
-            child: ColoredBox(color: kNoche.withValues(alpha: 0.72 * t)),
+            child: ColoredBox(color: kNoche.withValues(alpha: 0.86 * t)),
           ),
         ),
       ),
@@ -496,7 +508,7 @@ class _ArmazonOrbitaState extends State<ArmazonOrbita> with TickerProviderStateM
       hijos.add(Positioned(
         left: 0,
         right: 0,
-        top: math.max(pad.top + 18, centro.dy - math.min(math.min(size.width / 2 - 34, 176), size.height * 0.4) - 110),
+        top: math.max(pad.top + 18, centro.dy - _radioHerramientas(size) - 110),
         child: Opacity(
           opacity: h,
           child: IgnorePointer(

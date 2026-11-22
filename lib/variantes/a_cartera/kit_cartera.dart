@@ -89,37 +89,35 @@ class PestanaTarjeta extends StatelessWidget {
       onVerticalDragEnd: (d) => control?.soltar(d.primaryVelocity ?? 0),
       child: Padding(
         padding: const EdgeInsets.only(bottom: 18),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-          Container(
-            padding: const EdgeInsets.fromLTRB(10, 7, 14, 7),
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: kInk, width: 2),
-              boxShadow: inkShadow(3),
-            ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(seccion.icono, size: 18, color: Colors.white),
-              const SizedBox(width: 6),
-              Text(
-                (titulo ?? seccion.titulo).toUpperCase(),
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12, letterSpacing: 1.4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          // La pestaña de la tarjeta (a la derecha queda sitio para la pastilla A·B·C).
+          Padding(
+            padding: const EdgeInsets.only(right: 84),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: kInk, width: 2),
+                boxShadow: inkShadow(3),
               ),
-              const SizedBox(width: 2),
-              const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: Colors.white),
-            ]),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              lema ?? lemaCartera(seccion),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: kInk, fontWeight: FontWeight.w900, fontSize: 20, letterSpacing: -0.4),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(seccion.icono, size: 17, color: Colors.white),
+                const SizedBox(width: 6),
+                Text(
+                  (titulo ?? seccion.titulo).toUpperCase(),
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12, letterSpacing: 1.4),
+                ),
+                const SizedBox(width: 2),
+                const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: Colors.white),
+              ]),
             ),
           ),
-          // A la derecha queda sitio para la pastilla A·B·C.
-          const SizedBox(width: 84),
+          const SizedBox(height: 12),
+          Text(
+            lema ?? lemaCartera(seccion),
+            style: const TextStyle(color: kInk, fontWeight: FontWeight.w900, fontSize: 28, letterSpacing: -0.8, height: 1.1),
+          ),
         ]),
       ),
     );

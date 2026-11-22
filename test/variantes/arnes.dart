@@ -16,6 +16,7 @@ import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:mirdaily_app/core/models/analytics.dart';
 import 'package:mirdaily_app/core/models/models.dart';
 import 'package:mirdaily_app/core/models/progreso_semana.dart';
 import 'package:mirdaily_app/core/models/progress.dart';
@@ -150,6 +151,77 @@ class ApiSinRed extends ApiService {
   @override
   Future<ProgresoMensual> getMonthlyProgress() async =>
       const ProgresoMensual(mes: 142, mesAnterior: 120, anio: 1830, tendencia: 18.3);
+
+  /// Cuántas veces se ha pedido la serie del Panel (para comprobar que no se pide antes de verlo).
+  int pedidasPanel = 0;
+
+  // El Panel, con datos de prueba (para que las capturas no salgan con tarjetas de error).
+  @override
+  Future<TimeSeriesResponse> getTimeSeries() async => TimeSeriesResponse.fromJson({
+        if (++pedidasPanel > 0) 'status': 'ok',
+        'totalPoints': 30,
+        'avgScore30': 68.4,
+        'avgTime30': 41,
+        'points': [
+          for (var i = 0; i < 30; i++)
+            {
+              'date': DateTime(2026, 10, 24).add(Duration(days: i)).toIso8601String().substring(0, 10),
+              'score': 55 + (i * 7) % 30,
+              'avgTime': 35 + (i * 5) % 18,
+            },
+        ],
+      });
+
+  @override
+  Future<ActivityHeatmap> getActivityHeatmap() async => ActivityHeatmap.fromJson({
+        'days': [
+          for (var i = 0; i < 60; i++)
+            {'date': DateTime(2026, 9, 24).add(Duration(days: i)).toIso8601String().substring(0, 10), 'level': (i * 3) % 5},
+        ],
+        'stats': {'currentStreak': 9, 'longestStreak': 14, 'totalActiveDays': 52, 'totalDailyDays': 47},
+      });
+
+  @override
+  Future<MasFallada?> getMostFailedWeek() async => MasFallada.fromJson({
+        'questionId': 4321,
+        'wrongPercentage': 71.5,
+        'totalResponses': 214,
+        'statement': 'Pregunta de prueba: ¿cuál es el tratamiento de primera elección?',
+        'options': ['Opción uno', 'Opción dos', 'Opción tres', 'Opción cuatro'],
+        'correctAnswer': 2,
+        'yourLastAnswer': 3,
+        'youWereCorrect': false,
+      });
+
+  @override
+  Future<EffortResponse> getEffort(AnalyticsWindow window) async => EffortResponse.fromJson({
+        'totals': {'questions': 640, 'correct': 430, 'wrong': 170, 'blank': 40, 'timeSpentSeconds': 28800},
+        'byMode': [
+          {'mode': 'daily', 'questions': 235, 'correct': 160, 'wrong': 60, 'blank': 15},
+          {'mode': 'simulacro', 'questions': 300, 'correct': 200, 'wrong': 80, 'blank': 20},
+          {'mode': 'deck', 'questions': 105, 'correct': 70, 'wrong': 30, 'blank': 5},
+        ],
+      });
+
+  @override
+  Future<SubjectHeatmapResponse> getSubjectHeatmap(AnalyticsWindow window, AnalyticsMode mode) async =>
+      SubjectHeatmapResponse.fromJson({
+        'subjects': [
+          for (final (i, a) in const ['Cardiología', 'Digestivo', 'Neurología', 'Infecciosas', 'Pediatría', 'Neumología'].indexed)
+            {'subjectId': i + 1, 'name': a, 'correct': 20 + i * 4, 'wrong': 14 - i, 'blank': 2, 'total': 36 + i * 3, 'accuracy': 55.0 + i * 6},
+        ],
+      });
+
+  @override
+  Future<WeakPointsResponse> getWeakPoints() async {
+    final temas = {
+      'topics': [
+        {'topicId': 1, 'name': 'Valvulopatías', 'subjectId': 1, 'subjectName': 'Cardiología', 'correct': 4, 'wrong': 7, 'blank': 1, 'total': 12, 'accuracy': 36.0, 'failRate': 66.0},
+        {'topicId': 2, 'name': 'Epilepsia', 'subjectId': 3, 'subjectName': 'Neurología', 'correct': 5, 'wrong': 6, 'blank': 0, 'total': 11, 'accuracy': 45.0, 'failRate': 55.0},
+      ],
+    };
+    return WeakPointsResponse.fromJson({'week': temas, 'month': temas, 'global': temas});
+  }
 
   @override
   Future<List<FlashDeck>> getFlashDecks() async => [

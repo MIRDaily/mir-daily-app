@@ -70,7 +70,8 @@ class PortadaStudioCartera extends StatelessWidget {
         const SectionLabel('Tu fichero'),
         const SizedBox(height: 10),
         AdaptiveGrid(
-          targetItemWidth: 230,
+          // Dos columnas en el móvil (las fichas son cartulinas, no filas); hasta cuatro en tablet.
+          targetItemWidth: 160,
           maxColumns: 4,
           spacing: 12,
           runSpacing: 22,
