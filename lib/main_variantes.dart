@@ -1,6 +1,9 @@
 // Punto de entrada de la APK «MIRDaily variantes» (rama variantes-navegacion).
 //
-//   flutter build apk --release --target-platform android-arm64 -t lib/main_variantes.dart --dart-define=BUILD_LABEL=VARIANTES
+//   flutter build apk --release --target-platform android-arm64 -t lib/main_variantes.dart --flavor todas --dart-define=BUILD_LABEL=VARIANTES
+//
+// Con `--flavor cartera`, `orbita` u `hoy` sale una app de una sola variante («Cartera», «Órbita»,
+// «Hoy»), para tener las tres instaladas a la vez y compararlas.
 //
 // Es la app de siempre —los mismos servicios, providers, login, carga, onboarding y daily, contra
 // producción— con otro armazón detrás de StartupGate: el de las tres variantes de navegación
@@ -11,6 +14,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show appFlavor;
 import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:provider/provider.dart';
 
@@ -60,9 +64,11 @@ void main() async {
   unawaited(notifications.init().then((_) => notifications.rescheduleIfEnabled()));
   unawaited(VersusLinks.instance.start());
 
-  // La última variante usada (la A la primera vez). Se lee antes del primer fotograma para que la
-  // app abra directamente en el daily de esa variante, sin un salto.
-  final variante = await VarianteActual.cargar();
+  // Compilada con el sabor de una variante (`--flavor cartera|orbita|hoy`), la app es solo esa.
+  // Si no (`--flavor todas`), la última usada (la A la primera vez), leída antes del primer
+  // fotograma para que abra directamente en el daily de esa variante, sin un salto.
+  final fija = varianteDeSabor(appFlavor);
+  final variante = fija != null ? VarianteActual(fija, true) : await VarianteActual.cargar();
 
   runApp(ChangeNotifierProvider<VarianteActual>.value(
     value: variante,

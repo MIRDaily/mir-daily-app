@@ -12,6 +12,7 @@ import 'variante.dart';
 /// pulsación larga sobre su elemento principal (el canto, el orbe o la barra).
 Future<void> abrirSelectorVariantes(BuildContext context) {
   final actual = context.read<VarianteActual>();
+  if (actual.fija) return _hojaVarianteFija(context, actual.valor);
   return showAdaptiveModal<void>(
     context: context,
     builder: (hoja) => SafeArea(
@@ -53,6 +54,59 @@ Future<void> abrirSelectorVariantes(BuildContext context) {
                       ]),
                     ),
                     if (v == actual.valor) const Icon(Icons.check_circle_rounded, color: AppColors.primaryDark),
+                  ]),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// En una app de una sola variante: cuál es esta y dónde están las otras.
+Future<void> _hojaVarianteFija(BuildContext context, Variante esta) {
+  return showAdaptiveModal<void>(
+    context: context,
+    builder: (_) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+        child: Column(
+          key: const ValueKey('variantes.fija'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Navegación', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 19, color: kInk)),
+            const SizedBox(height: 4),
+            Text(
+              'Esta app es solo la variante ${esta.letra} · ${esta.nombre}. Las otras dos se instalan aparte, '
+              'con su propio nombre, para compararlas a la vez. Cada una tiene su sesión; el daily y tus datos son los mismos.',
+              style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 14),
+            for (final v in Variante.values)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: StickerCard(
+                  depth: v == esta ? 4 : 2,
+                  radius: 16,
+                  background: v == esta ? const Color(0xFFFFF4EF) : Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Row(children: [
+                    _Letra(letra: v.letra, activa: v == esta),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('App «${v.nombre}»',
+                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5, color: kInk)),
+                        const SizedBox(height: 2),
+                        Text(v.lema, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                      ]),
+                    ),
+                    if (v == esta)
+                      const Text('ESTA',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w900, fontSize: 11, letterSpacing: 1.2, color: AppColors.primaryDark)),
                   ]),
                 ),
               ),

@@ -5,12 +5,26 @@ Una sola APK («MIRDaily variantes», `com.mirdaily.app.variantes`) con tres arq
 navegación completas que se cambian en caliente. El daily (sobre, preguntas, historias y
 «¡Daily completado!») es el de siempre, sin tocar, y las tres abren en él.
 
+Hay cuatro sabores de Android (`--flavor`). Cada uno es una app distinta, así que pueden estar
+instaladas todas a la vez:
+
+| Sabor | App (nombre bajo el icono) | Id | Qué es |
+|---|---|---|---|
+| `todas` | MIRDaily variantes | `com.mirdaily.app.variantes` | Las tres, con la pastilla A·B·C |
+| `cartera` | Cartera | `com.mirdaily.app.cartera` | Solo la A |
+| `orbita` | Órbita | `com.mirdaily.app.orbita` | Solo la B |
+| `hoy` | Hoy | `com.mirdaily.app.hoy` | Solo la C |
+
 ```
-flutter build apk --release --target-platform android-arm64 -t lib/main_variantes.dart --dart-define=BUILD_LABEL=VARIANTES
+flutter build apk --release --target-platform android-arm64 -t lib/main_variantes.dart --flavor todas --dart-define=BUILD_LABEL=VARIANTES
+flutter build apk --release --target-platform android-arm64 -t lib/main_variantes.dart --flavor cartera --dart-define=BUILD_LABEL=CARTERA
 ```
 
-La APK queda en `apk/MIRDaily-variantes.apk` (la carpeta está en `.gitignore`). `lib/main.dart`
-sigue construyendo la app de siempre (`MainNavigation`).
+Las APK quedan en `apk/MIRDaily-<sabor>.apk` (la carpeta está en `.gitignore`). En las apps de una
+sola variante no hay pastilla, y Perfil → Navegación explica que las otras son apps aparte. Cada app
+tiene su propia sesión (hay que iniciar sesión en cada una), pero la cuenta, el daily y los datos
+son los mismos. Con sabores, `flutter build`/`run` en este worktree necesitan `--flavor`.
+`lib/main.dart` sigue construyendo la app de siempre (`MainNavigation`).
 
 ---
 
@@ -162,6 +176,8 @@ stateDiagram-v2
 - O ir a **Perfil → Navegación** en cualquiera de las tres (sustituye a «Barra de navegación»).
 - La última variante usada se guarda en `SharedPreferences` (`variantes.ultima`) y se lee antes del
   primer fotograma. La primera vez es la A.
+- En las apps de una sola variante (`cartera`, `orbita`, `hoy`), el sabor llega a Dart como
+  `appFlavor` y fija la variante: no hay pastilla y no se puede cambiar.
 - Cambiar de variante no cierra la sesión ni reinicia nada. Solo se cambia el armazón que cuelga de
   `StartupGate`, y los providers de `MIRDailyApp` (sesión, daily, progreso, avisos…) son los mismos.
   La vieja se va antes de que entre la nueva, para que nunca haya dos sobres de Flame montados, y
@@ -222,7 +238,7 @@ compartir de la cabecera del Perfil, que tampoco hace nada y no se ha llevado.
 
 ## Contratos que se mantienen en las tres
 
-Los prueba `test/variantes/contratos_test.dart` (47 pruebas).
+Los prueba `test/variantes/contratos_test.dart` (51 pruebas).
 
 - **`QuizScreen(onPackStateChanged:, isVisible:, justOnboarded:)`.** `isVisible` solo es verdadero
   con el daily a la vista: en la A, con su tarjeta fuera; en la B, con el daily delante y el anillo
@@ -297,7 +313,7 @@ profundidad de la B se hace a mano, con estructura fija.
 |---|---|---|
 | `lib/main.dart` | Parámetro opcional `armazon` (`ArmazonBuilder`) en `MIRDailyApp` y `StartupGate`, que llega a `_OnboardingGate`. Si es `null`, se monta `MainNavigation` como siempre | Es la única forma de montar otro armazón detrás del login, la carga y el onboarding sin duplicar `StartupGate`. Con el valor por defecto, la app de siempre no cambia |
 | `pubspec.yaml` / `pubspec.lock` | Dependencia `animations` | Ver «Librerías» |
-| `android/app/build.gradle.kts` | `applicationIdSuffix = ".variantes"` y `manifestPlaceholders["appLabel"] = "MIRDaily variantes"` | Para que conviva con «MIRDaily» y con «MIRDaily nueva» |
+| `android/app/build.gradle.kts` | Cuatro sabores (`todas`, `cartera`, `orbita`, `hoy`), cada uno con su `applicationIdSuffix` y su `manifestPlaceholders["appLabel"]`, y `abiFilters` solo `arm64-v8a` | Para que las variantes convivan entre ellas y con «MIRDaily» y «MIRDaily nueva». El filtro de ABI hace falta en un emulador x86_64: sin él, las librerías x86_64 sueltas de algún plugin le hacían elegir ese ABI, y no encontraba `libflutter.so` (solo se compila arm64, que el emulador traduce) |
 | `android/app/src/main/AndroidManifest.xml` | `android:label="${appLabel}"` | Lo mismo |
 
 No se ha tocado nada más de `lib/`. El daily (`lib/features/quiz`, `lib/features/daily` y
@@ -325,9 +341,9 @@ cambiar más `main.dart`. Si en `v7` se añade un servicio al arranque, hay que 
 
 - `flutter analyze`: 0 errores y 295 avisos, los mismos que en `v7`. Ninguno es de `lib/variantes/`
   ni de `test/variantes/`.
-- `flutter test`: 971 en verde (798 de siempre más 173 nuevos).
+- `flutter test`: 975 en verde (798 de siempre más 177 nuevos).
   - `destinos_test.dart`: 120 pruebas, los 40 destinos × 3 variantes.
-  - `contratos_test.dart`: 47 pruebas.
+  - `contratos_test.dart`: 51 pruebas (incluidas las de las apps de una sola variante).
   - `capturas_test.dart`: 6 pruebas, que generan las 23 capturas.
 - Los tests usan dobles sin red. `ApiSinRed` hereda de `ApiService` con un cliente HTTP simulado
   que contesta 503 a todo; el resto de clientes van por él. Además, el entorno de test de Flutter

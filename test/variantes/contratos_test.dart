@@ -62,6 +62,30 @@ void main() {
         .setMockMethodCallHandler(const MethodChannel('dexterous.com/flutter/local_notifications'), (call) async => null);
   });
 
+  test('el sabor de Android fija la variante (una app por variante)', () async {
+    expect(varianteDeSabor('cartera'), Variante.a);
+    expect(varianteDeSabor('orbita'), Variante.b);
+    expect(varianteDeSabor('hoy'), Variante.c);
+    expect(varianteDeSabor('todas'), isNull);
+    expect(varianteDeSabor(null), isNull);
+    SharedPreferences.setMockInitialValues({});
+    final fija = VarianteActual(Variante.b, true);
+    await fija.cambiar(Variante.c);
+    expect(fija.valor, Variante.b, reason: 'una app de una sola variante no cambia');
+  });
+
+  for (final v in Variante.values) {
+    testWidgets('app de una sola variante (${v.letra}): sin pastilla y Navegación lo explica', (tester) async {
+      await montarVariantes(tester, variante: v, fija: true);
+      expect(find.byType(tipoArmazon(v)), findsOneWidget);
+      expect(clave('variantes.pastilla'), findsNothing);
+      await tocarAjuste(tester, v, 'navegacion');
+      expect(clave('variantes.fija'), findsOneWidget);
+      expect(clave('variantes.hoja.A'), findsNothing, reason: 'no ofrece cambiar');
+      expect(find.byType(tipoArmazon(v)), findsOneWidget);
+    });
+  }
+
   test('la primera vez abre en la A; después, en la última usada', () async {
     SharedPreferences.setMockInitialValues({});
     expect((await VarianteActual.cargar()).valor, Variante.a);

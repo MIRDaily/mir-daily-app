@@ -218,7 +218,8 @@ class _ArmazonVariantesState extends State<ArmazonVariantes> with SingleTickerPr
                     ),
                   ),
                 ),
-                const Positioned.fill(child: PastillaVariantes()),
+                // En las apps de una sola variante no hay nada que cambiar.
+              if (!_variante.fija) const Positioned.fill(child: PastillaVariantes()),
               ],
             ),
           ),

@@ -246,6 +246,7 @@ class Montaje {
 Future<Montaje> montarVariantes(
   WidgetTester tester, {
   Variante variante = Variante.a,
+  bool fija = false,
   Size tamano = const Size(390, 844),
   EstadoDaily daily = EstadoDaily.hecho,
   bool tutorialesVistos = true,
@@ -289,7 +290,7 @@ Future<Montaje> montarVariantes(
   await authProvider.bootstrap();
   final ia = IaService(token: api.validToken, baseUrl: kBase, client: api.clienteConSesion);
   final resumenes = ResumenesApi(token: api.validToken, baseUrl: kBase, client: api.clienteConSesion);
-  final actual = VarianteActual(variante);
+  final actual = VarianteActual(variante, fija);
   late Tutoriales tutoriales;
 
   await tester.pumpWidget(

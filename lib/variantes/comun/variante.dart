@@ -25,14 +25,26 @@ extension VarianteX on Variante {
       };
 }
 
+/// La variante que fija el sabor de Android con el que se compiló la APK (`--flavor`), o null en
+/// la APK que las lleva todas (`todas`). Así cada variante puede instalarse como su propia app.
+Variante? varianteDeSabor(String? sabor) => switch (sabor) {
+      'cartera' => Variante.a,
+      'orbita' => Variante.b,
+      'hoy' => Variante.c,
+      _ => null,
+    };
+
 /// La variante en uso. Se guarda al cambiarla: la app vuelve a abrir con la última.
 class VarianteActual extends ChangeNotifier {
   static const String clave = 'variantes.ultima';
 
-  VarianteActual([this._valor = Variante.a]);
+  VarianteActual([this._valor = Variante.a, this.fija = false]);
 
   Variante _valor;
   Variante get valor => _valor;
+
+  /// `true` en las apps de una sola variante: no se puede cambiar (ni hay pastilla).
+  final bool fija;
 
   /// La última usada, o la A la primera vez.
   static Future<VarianteActual> cargar() async {
@@ -47,7 +59,7 @@ class VarianteActual extends ChangeNotifier {
   }
 
   Future<void> cambiar(Variante v) async {
-    if (v == _valor) return;
+    if (fija || v == _valor) return;
     _valor = v;
     notifyListeners();
     try {

@@ -196,7 +196,9 @@ List<EntradaAjuste> entradasAjustes(BuildContext context, {bool escuchar = true}
       id: 'navegacion',
       grupo: GrupoAjuste.preferencias,
       titulo: 'Navegación',
-      subtitulo: variante == null ? 'Variantes A · B · C' : 'Variante ${variante.valor.letra} · ${variante.valor.nombre}',
+      subtitulo: variante == null
+          ? 'Variantes A · B · C'
+          : 'Variante ${variante.valor.letra} · ${variante.valor.nombre}${variante.fija ? ' (app aparte)' : ''}',
       icono: Icons.dashboard_customize_outlined,
       color: AppColors.primaryDark,
       claves: const ['variante', 'barra', 'cartera', 'orbita', 'hoy'],
@@ -413,7 +415,7 @@ void abrirNovedades(BuildContext context) {
     texto: 'Versión ${BuildInfo.label}.\n\nEsta es la app de pruebas de navegación: '
         'tres formas distintas de moverse por MIRDaily con el mismo daily de siempre. '
         '${v == null ? '' : 'Ahora mismo usas la ${v.letra} · ${v.nombre}. '}'
-        'Puedes cambiar en Perfil → Navegación o con la pastilla A·B·C.',
+        '${(context.read<VarianteActual?>()?.fija ?? false) ? 'Las otras dos variantes son apps aparte.' : 'Puedes cambiar en Perfil → Navegación o con la pastilla A·B·C.'}',
   );
 }
 

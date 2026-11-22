@@ -66,12 +66,44 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         multiDexEnabled = true  // ✅ CORREGIDO: agregado "="
-        // Rama `variantes-navegacion`: las tres variantes de navegacion se
-        // instalan como OTRA app (com.mirdaily.app.variantes, «MIRDaily
-        // variantes»), para convivir con «MIRDaily» y con «MIRDaily nueva».
-        // Nombre bajo el icono: AndroidManifest, android:label="${appLabel}".
-        applicationIdSuffix = ".variantes"
-        manifestPlaceholders["appLabel"] = "MIRDaily variantes"
+        // Solo arm64, que es lo unico que se compila (Windows bloquea el
+        // gen_snapshot de x64). Sin este filtro, las librerias x86_64 sueltas de
+        // algun plugin hacian que un emulador x86_64 eligiera ese ABI y no
+        // encontrara libflutter.so; con el, el emulador traduce arm64.
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    // Rama `variantes-navegacion`: cada sabor se instala como OTRA app, para
+    // convivir con «MIRDaily», «MIRDaily nueva» y entre ellas, y poder comparar
+    // las variantes a la vez. Nombre bajo el icono: AndroidManifest,
+    // android:label="${appLabel}". El sabor llega a Dart como `appFlavor` y
+    // fija la variante (lib/main_variantes.dart).
+    //   flutter build apk --release --target-platform android-arm64 -t lib/main_variantes.dart --flavor <sabor>
+    flavorDimensions += "variante"
+    productFlavors {
+        // Las tres en una, con la pastilla A·B·C.
+        create("todas") {
+            dimension = "variante"
+            applicationIdSuffix = ".variantes"
+            manifestPlaceholders["appLabel"] = "MIRDaily variantes"
+        }
+        create("cartera") {
+            dimension = "variante"
+            applicationIdSuffix = ".cartera"
+            manifestPlaceholders["appLabel"] = "Cartera"
+        }
+        create("orbita") {
+            dimension = "variante"
+            applicationIdSuffix = ".orbita"
+            manifestPlaceholders["appLabel"] = "Órbita"
+        }
+        create("hoy") {
+            dimension = "variante"
+            applicationIdSuffix = ".hoy"
+            manifestPlaceholders["appLabel"] = "Hoy"
+        }
     }
 
     buildTypes {
