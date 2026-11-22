@@ -66,12 +66,17 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         multiDexEnabled = true  // ✅ CORREGIDO: agregado "="
-        // Solo arm64, que es lo unico que se compila (Windows bloquea el
-        // gen_snapshot de x64). Sin este filtro, las librerias x86_64 sueltas de
-        // algun plugin hacian que un emulador x86_64 eligiera ese ABI y no
-        // encontrara libflutter.so; con el, el emulador traduce arm64.
-        ndk {
-            abiFilters += listOf("arm64-v8a")
+    }
+
+    // Solo arm64, que es lo unico que se compila (Windows bloquea el gen_snapshot
+    // de x64). Las librerias x86_64 y armeabi-v7a sueltas de los plugins (MLKit y
+    // CameraX del escaner, datastore) hacian que un emulador x86_64 eligiera ese
+    // ABI, donde no hay libflutter.so, y la app no arrancaba. Sin ellas, el
+    // emulador traduce arm64. (Un `ndk.abiFilters` no basta: el plugin de Flutter
+    // gestiona ese filtro por su cuenta.)
+    packaging {
+        jniLibs {
+            excludes += listOf("lib/x86_64/**", "lib/x86/**", "lib/armeabi-v7a/**")
         }
     }
 
