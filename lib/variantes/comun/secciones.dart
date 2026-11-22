@@ -52,7 +52,14 @@ class PuertoVariante {
     _dueno = dueno;
     _irA = irA;
     _atras = atras;
-    enRaiz.value = true;
+    // Una variante nueva se monta en el daily (la raíz). Se avisa al acabar el fotograma: el que
+    // escucha (el PopScope del armazón) está por encima de quien se está montando, y marcarlo en
+    // plena construcción no está permitido.
+    if (!enRaiz.value) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (identical(_dueno, dueno)) enRaiz.value = true;
+      });
+    }
   }
 
   void soltar(Object dueno) {

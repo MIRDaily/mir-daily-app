@@ -259,6 +259,10 @@ class Recuadro extends StatelessWidget {
       );
 }
 
+/// La hora de «hoy». Es una variable para que las capturas de los tests salgan siempre con la misma
+/// fecha (en la app es siempre `DateTime.now`).
+DateTime Function() relojHoy = DateTime.now;
+
 const List<String> _dias = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
 const List<String> _meses = [
   'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',

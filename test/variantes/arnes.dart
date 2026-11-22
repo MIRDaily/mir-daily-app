@@ -17,6 +17,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:mirdaily_app/core/models/models.dart';
+import 'package:mirdaily_app/core/models/progreso_semana.dart';
 import 'package:mirdaily_app/core/models/progress.dart';
 import 'package:mirdaily_app/core/models/tutoriales.dart';
 import 'package:mirdaily_app/core/providers/auth_provider.dart';
@@ -109,8 +110,8 @@ ProgressSnapshot progresoDePrueba() => ProgressSnapshot.fromJson({
     });
 
 class ApiSinRed extends ApiService {
-  ApiSinRed(AuthService auth, RedFalsa red, {this.daily = EstadoDaily.hecho, this.tutorialesVistos = true})
-      : super(auth, client: red.cliente);
+  ApiSinRed(super.auth, RedFalsa red, {this.daily = EstadoDaily.hecho, this.tutorialesVistos = true})
+      : super(client: red.cliente);
 
   EstadoDaily daily;
   bool tutorialesVistos;
@@ -145,6 +146,16 @@ class ApiSinRed extends ApiService {
 
   @override
   Future<ProgressSnapshot> getProgress() async => progresoDePrueba();
+
+  @override
+  Future<ProgresoMensual> getMonthlyProgress() async =>
+      const ProgresoMensual(mes: 142, mesAnterior: 120, anio: 1830, tendencia: 18.3);
+
+  @override
+  Future<List<FlashDeck>> getFlashDecks() async => [
+        FlashDeck.fromJson(const {'id': 'f1', 'name': 'Fármacos', 'totalCards': 40, 'dueCards': 12}),
+        FlashDeck.fromJson(const {'id': 'f2', 'name': 'Criterios', 'totalCards': 18, 'dueCards': 3}),
+      ];
 }
 
 /// Lo que devuelve [montarVariantes]: los dobles, para inspeccionarlos.
@@ -166,10 +177,13 @@ Future<Montaje> montarVariantes(
   Size tamano = const Size(390, 844),
   EstadoDaily daily = EstadoDaily.hecho,
   bool tutorialesVistos = true,
+  bool primerArranque = false,
   Map<String, Object> prefs = const {},
+  ThemeData? tema,
 }) async {
-  // Corta el diálogo de recordatorios antes de que llame al plugin de notificaciones.
-  SharedPreferences.setMockInitialValues({'daily_reminder_prompted': true, ...prefs});
+  // Corta el diálogo de recordatorios antes de que llame al plugin de notificaciones (salvo cuando
+  // se prueba justo ese primer arranque).
+  SharedPreferences.setMockInitialValues({if (!primerArranque) 'daily_reminder_prompted': true, ...prefs});
   tester.view.devicePixelRatio = 1.0;
   tester.view.physicalSize = tamano;
   addTearDown(tester.view.resetPhysicalSize);
@@ -181,10 +195,22 @@ Future<Montaje> montarVariantes(
   }
 
   final red = RedFalsa();
-  // Los tutoriales: lo visto vive en el perfil; el POST de «visto» contesta bien.
-  red.respuesta = (req) => req.url.path.contains('tutorial')
-      ? http.Response(jsonEncode({'success': true, 'tutorials_seen': []}), 200)
-      : null;
+  // Lo poco que contesta la red falsa: el POST de «tutorial visto» y la previsión de los resúmenes
+  // (para que salga su aviso). Todo lo demás, 503.
+  red.respuesta = (req) {
+    if (req.url.path.contains('tutorial')) {
+      return http.Response(jsonEncode({'success': true, 'tutorials_seen': []}), 200);
+    }
+    if (req.url.path.endsWith('/api/resumenes/prevision')) {
+      return http.Response(
+        jsonEncode({
+          'prevision': {'pendientes': 4, 'repasoAhora': 3, 'nuevos': 1, 'prevision': {'atrasados': 0}},
+        }),
+        200,
+      );
+    }
+    return null;
+  };
   final auth = AuthSinRed();
   final api = ApiSinRed(auth, red, daily: daily, tutorialesVistos: tutorialesVistos);
   final authProvider = AuthProvider(authService: auth, apiService: api);
@@ -238,7 +264,7 @@ Future<Montaje> montarVariantes(
       ],
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: AppTheme.lightTheme,
+        theme: tema ?? AppTheme.lightTheme,
         home: const ArmazonVariantes(),
         builder: (context, child) => Stack(
           textDirection: TextDirection.ltr,

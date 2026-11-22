@@ -528,7 +528,7 @@ class _Barra extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pad = MediaQuery.paddingOf(context);
-    final hoy = DateTime.now();
+    final hoy = relojHoy();
     final curva = CurvedAnimation(parent: entrada, curve: justOnboarded ? Curves.easeOutBack : Curves.easeOutCubic);
     final avatarId = context.select<AuthProvider, int>((a) => a.profile?.avatarId ?? 1);
 

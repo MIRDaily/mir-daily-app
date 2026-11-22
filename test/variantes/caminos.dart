@@ -1,0 +1,118 @@
+// Cómo se llega, CON TOQUES DE VERDAD, a cada sitio en cada variante. Lo usan los tests de destinos,
+// de contratos y de capturas: si un camino del README deja de funcionar, se rompe aquí.
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:mirdaily_app/features/quiz/screens/quiz_screen.dart';
+import 'package:mirdaily_app/variantes/a_cartera/portadas_cartera.dart';
+import 'package:mirdaily_app/variantes/b_orbita/portadas_orbita.dart';
+import 'package:mirdaily_app/variantes/c_hoy/paginas_hoy.dart';
+import 'package:mirdaily_app/variantes/comun/destinos.dart';
+import 'package:mirdaily_app/variantes/comun/secciones.dart';
+import 'package:mirdaily_app/variantes/comun/variante.dart';
+
+import 'arnes.dart';
+
+Finder clave(String k) => find.byKey(ValueKey(k));
+
+/// El widget de la portada de [s] en [v] (para comprobar que es la que se ve).
+Type tipoPortada(Variante v, Seccion s) => switch ((v, s)) {
+      (_, Seccion.daily) => QuizScreen,
+      (Variante.a, Seccion.studio) => PortadaStudioCartera,
+      (Variante.a, Seccion.versus) => PortadaVersusCartera,
+      (Variante.a, Seccion.panel) => PortadaPanelCartera,
+      (Variante.a, Seccion.perfil) => PortadaPerfilCartera,
+      (Variante.b, Seccion.studio) => PortadaStudioOrbita,
+      (Variante.b, Seccion.versus) => PortadaVersusOrbita,
+      (Variante.b, Seccion.panel) => PortadaPanelOrbita,
+      (Variante.b, Seccion.perfil) => PortadaPerfilOrbita,
+      (Variante.c, Seccion.studio) => CapituloStudio,
+      (Variante.c, Seccion.versus) => CapituloVersus,
+      (Variante.c, Seccion.panel) => CapituloDatos,
+      (Variante.c, Seccion.perfil) => CapituloTu,
+    };
+
+/// La portada visible (las demás están montadas fuera de escena).
+Finder portada(Variante v, Seccion s) => find.byType(tipoPortada(v, s));
+
+/// La lista con scroll de la portada visible.
+Finder listaDe(Variante v, Seccion s) => find.descendant(of: portada(v, s), matching: find.byType(Scrollable)).first;
+
+QuizScreen sobre(WidgetTester tester) => tester.widget<QuizScreen>(find.byKey(const ValueKey('quiz'), skipOffstage: false));
+
+String _paginaC(Seccion s) => switch (s) {
+      Seccion.studio => 'studio',
+      Seccion.versus => 'versus',
+      Seccion.panel => 'datos',
+      Seccion.perfil => 'tu',
+      Seccion.daily => '',
+    };
+
+/// Va a la sección [s] por el camino principal de [v] (el que dice el README).
+Future<void> irA(WidgetTester tester, Variante v, Seccion s) async {
+  switch (v) {
+    case Variante.a:
+      // El lomo de la tarjeta en el canto.
+      await tocar(tester, clave('a.lomo.${s.name}'), veces: 12);
+    case Variante.b:
+      // El orbe y su satélite (Studio abre el arco de herramientas; desde ahí, «Abrir Studio»).
+      await tocar(tester, clave('b.orbe'), veces: 6);
+      if (s == Seccion.studio) {
+        await tocar(tester, clave('b.sat.studio'), veces: 6);
+        await tocar(tester, clave('b.abrir.studio'), veces: 10);
+      } else {
+        await tocar(tester, clave('b.sat.${s.name}'), veces: 10);
+      }
+    case Variante.c:
+      // Al daily, el botón de la barra; al resto, por el índice de la portada de Hoy (Perfil, por el
+      // avatar de la barra, que es su camino corto).
+      if (clave('c.daily').evaluate().isNotEmpty) await tocar(tester, clave('c.daily'), veces: 8);
+      if (s == Seccion.daily) return;
+      if (s == Seccion.perfil) {
+        await tocar(tester, clave('c.avatar'), veces: 8);
+        return;
+      }
+      await tocar(tester, clave('c.hoy'), veces: 8);
+      final lista = find.descendant(of: find.byType(PortadaDeHoy), matching: find.byType(Scrollable)).first;
+      await bajarHasta(tester, clave('c.indice.${_paginaC(s)}'), lista: lista);
+      await tocar(tester, clave('c.indice.${_paginaC(s)}'), veces: 8);
+  }
+}
+
+/// Abre una herramienta por el camino principal de [v].
+Future<void> abrirHerramientaEn(WidgetTester tester, Variante v, Herramienta h) async {
+  switch (v) {
+    case Variante.a:
+      await irA(tester, v, Seccion.studio);
+      await bajarHasta(tester, clave('a.ficha.${h.id}'), lista: listaDe(v, Seccion.studio));
+      await tocar(tester, clave('a.ficha.${h.id}'), veces: 12);
+    case Variante.b:
+      if (herramientasStudio.contains(h)) {
+        // Un solo gesto: orbe → Studio → herramienta, desde donde se esté.
+        await tocar(tester, clave('b.orbe'), veces: 6);
+        await tocar(tester, clave('b.sat.studio'), veces: 6);
+        await tocar(tester, clave('b.her.${h.id}'), veces: 12);
+      } else {
+        await irA(tester, v, Seccion.studio);
+        await bajarHasta(tester, clave('b.teja.${h.id}'), lista: listaDe(v, Seccion.studio));
+        await tocar(tester, clave('b.teja.${h.id}'), veces: 12);
+      }
+    case Variante.c:
+      await irA(tester, v, Seccion.studio);
+      await bajarHasta(tester, clave('c.her.${h.id}'), lista: listaDe(v, Seccion.studio));
+      await tocar(tester, clave('c.her.${h.id}'), veces: 12);
+  }
+}
+
+/// Toca una fila de ajustes del Perfil de [v].
+Future<void> tocarAjuste(WidgetTester tester, Variante v, String id) async {
+  await irA(tester, v, Seccion.perfil);
+  await bajarHasta(tester, clave('ajuste.$id'), lista: listaDe(v, Seccion.perfil));
+  await tocar(tester, clave('ajuste.$id'), veces: 10);
+}
+
+/// Cierra lo de arriba del Navigator raíz (una herramienta o una hoja).
+Future<void> cerrarArriba(WidgetTester tester) async {
+  tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+  await bombear(tester, 8);
+}

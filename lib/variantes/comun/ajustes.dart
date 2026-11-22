@@ -673,11 +673,14 @@ class _HojaNotificacionesState extends State<HojaNotificaciones> {
                 child: Center(child: CircularProgressIndicator(color: AppColors.primary)),
               )
             else ...[
-              Container(
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
+              // Material (y no una caja con color): los ListTile pintan sobre el Material más cercano, y
+              // con una caja de color en medio no se verían sus salpicaduras.
+              Material(
+                color: AppColors.surface,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.border),
+                  side: const BorderSide(color: AppColors.border),
                 ),
                 child: Column(children: [
                   SwitchListTile(

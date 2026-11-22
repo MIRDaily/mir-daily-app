@@ -71,7 +71,7 @@ class PortadaDeHoy extends StatelessWidget {
     return ListenableBuilder(
       listenable: datos,
       builder: (context, _) {
-        final hoy = DateTime.now();
+        final hoy = relojHoy();
         return _pagina(context, recargar: () => datos.cargar(forzar: true), [
           FolioHoy(folio: 'Edición de hoy', onVolver: control.alDaily, icono: Icons.close_rounded),
           const SizedBox(height: 6),

@@ -1,7 +1,6 @@
 // Las fuentes de verdad para las capturas (sin esto los tests pintan cajas en vez de letras):
 // Lexend, que es la de la app, y los iconos de Material del propio SDK.
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
