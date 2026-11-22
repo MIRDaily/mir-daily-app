@@ -38,6 +38,11 @@ dependencies:
   # (.lottie = zip con el JSON y sus PNG dentro; el paquete lo abre solo).
   lottie: ^3.5.1
   
+  # Transiciones Material con sentido espacial (eje Z, fade through). Dart
+  # puro, sin codigo nativo. Solo la usan las variantes de navegacion
+  # (lib/variantes/, rama variantes-navegacion).
+  animations: ^2.0.11
+
   # Game Engine
   flame: ^1.18.0
   

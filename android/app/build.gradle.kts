@@ -66,6 +66,12 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         multiDexEnabled = true  // ✅ CORREGIDO: agregado "="
+        // Rama `variantes-navegacion`: las tres variantes de navegacion se
+        // instalan como OTRA app (com.mirdaily.app.variantes, «MIRDaily
+        // variantes»), para convivir con «MIRDaily» y con «MIRDaily nueva».
+        // Nombre bajo el icono: AndroidManifest, android:label="${appLabel}".
+        applicationIdSuffix = ".variantes"
+        manifestPlaceholders["appLabel"] = "MIRDaily variantes"
     }
 
     buildTypes {

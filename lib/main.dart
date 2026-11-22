@@ -112,12 +112,19 @@ void main() async {
   ));
 }
 
+/// Lo que se monta detrás del login, la carga y el onboarding. Por defecto,
+/// [MainNavigation]; la APK de variantes (`main_variantes.dart`) pasa la suya.
+typedef ArmazonBuilder = Widget Function(BuildContext context, {required bool justOnboarded});
+
 class MIRDailyApp extends StatelessWidget {
   final AuthService authService;
   final ApiService apiService;
   final IaService iaService;
   final ResumenesApi resumenesApi;
   final ResumenesIa resumenesIa;
+
+  /// `null` = la app de siempre ([MainNavigation]).
+  final ArmazonBuilder? armazon;
 
   const MIRDailyApp({
     super.key,
@@ -126,6 +133,7 @@ class MIRDailyApp extends StatelessWidget {
     required this.iaService,
     required this.resumenesApi,
     required this.resumenesIa,
+    this.armazon,
   });
 
   @override
@@ -237,7 +245,7 @@ class MIRDailyApp extends StatelessWidget {
         title: 'MIRDaily',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
-        home: const StartupGate(),
+        home: StartupGate(armazon: armazon),
         // La celebración se monta por ENCIMA del Navigator, no dentro de una
         // pantalla: una meta se puede cumplir en cualquier sitio y no debe
         // depender de quién esté arriba en ese momento. Que no interrumpa lo
@@ -313,7 +321,10 @@ class BuildTag extends StatelessWidget {
 /// o restaurar la sesión), no antes del login. Mientras se restaura la sesión
 /// se muestra un splash mínimo.
 class StartupGate extends StatefulWidget {
-  const StartupGate({super.key});
+  const StartupGate({super.key, this.armazon});
+
+  /// `null` = la app de siempre ([MainNavigation]).
+  final ArmazonBuilder? armazon;
 
   @override
   State<StartupGate> createState() => _StartupGateState();
@@ -379,7 +390,7 @@ class _StartupGateState extends State<StartupGate> {
           // Autenticado: primero la pantalla de carga (que es donde se carga de
           // verdad) y, al continuar, la app ya lista.
           AuthStatus.authenticated => _continued
-              ? _OnboardingGate(warmup: _warmupFor(context))
+              ? _OnboardingGate(warmup: _warmupFor(context), armazon: widget.armazon)
               : LoadingScreen(
                   warmup: _warmupFor(context),
                   // La intro NO se apaga aquí: si toca onboarding, sigue
@@ -418,9 +429,10 @@ class _StartupGateState extends State<StartupGate> {
 /// Entre login y la app: si el usuario aún no completó el onboarding (y no lo
 /// ha pospuesto), muestra el asistente; si no, la app normal.
 class _OnboardingGate extends StatefulWidget {
-  const _OnboardingGate({required this.warmup});
+  const _OnboardingGate({required this.warmup, this.armazon});
 
   final AppWarmup warmup;
+  final ArmazonBuilder? armazon;
 
   @override
   State<_OnboardingGate> createState() => _OnboardingGateState();
@@ -502,6 +514,10 @@ class _OnboardingGateState extends State<_OnboardingGate> {
         _relevoDeMusica();
         // Entrada especial (marcada y lenta) solo si acaba de terminar el
         // onboarding en esta sesión.
+        final armazon = widget.armazon;
+        if (armazon != null) {
+          return armazon(context, justOnboarded: auth.onboardingJustCompleted);
+        }
         return MainNavigation(justOnboarded: auth.onboardingJustCompleted);
       },
     );
