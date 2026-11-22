@@ -1,0 +1,82 @@
+// Punto de entrada de la APK «MIRDaily variantes» (rama variantes-navegacion).
+//
+//   flutter build apk --release --target-platform android-arm64 -t lib/main_variantes.dart --dart-define=BUILD_LABEL=VARIANTES
+//
+// Es la app de siempre —los mismos servicios, providers, login, carga, onboarding y daily, contra
+// producción— con otro armazón detrás de StartupGate: el de las tres variantes de navegación
+// (lib/variantes/). lib/main.dart sigue construyendo la app normal.
+//
+// El arranque repite el de main.dart a propósito, línea a línea: así main.dart no ha tenido que
+// cambiar más que para aceptar el armazón.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_displaymode/flutter_displaymode.dart';
+import 'package:provider/provider.dart';
+
+import 'core/build_info.dart';
+import 'core/config/app_config.dart';
+import 'core/responsive/orientation_lock.dart';
+import 'core/services/api_service.dart';
+import 'core/services/auth_service.dart';
+import 'core/services/ia_service.dart';
+import 'core/services/notification_service.dart';
+import 'core/theme/system_ui.dart';
+import 'features/resumenes/resumenes_api.dart';
+import 'features/resumenes/resumenes_ia.dart';
+import 'features/splash/loading_screen.dart';
+import 'features/versus/services/versus_links.dart';
+import 'main.dart';
+import 'variantes/comun/armazon_variantes.dart';
+import 'variantes/comun/variante.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  unawaited(OrientationLock.apply());
+  await BuildInfo.load();
+  try {
+    await FlutterDisplayMode.setHighRefreshRate();
+  } catch (_) {}
+  SystemUi.apply();
+  SystemUi.applyStyle();
+  StatusBarKeeper().start();
+  unawaited(LoadingScreenImages.precache());
+
+  final authService = AuthService();
+  final apiService = ApiService(authService);
+  final iaService = IaService(
+    token: apiService.validToken,
+    baseUrl: AppConfig.apiBaseUrl,
+    client: apiService.clienteConSesion,
+  );
+  final resumenesApi = ResumenesApi(
+    token: apiService.validToken,
+    baseUrl: AppConfig.apiBaseUrl,
+    client: apiService.clienteConSesion,
+  );
+  final resumenesIa = ResumenesIa(iaService);
+
+  final notifications = NotificationService();
+  unawaited(notifications.init().then((_) => notifications.rescheduleIfEnabled()));
+  unawaited(VersusLinks.instance.start());
+
+  // La última variante usada (la A la primera vez). Se lee antes del primer fotograma para que la
+  // app abra directamente en el daily de esa variante, sin un salto.
+  final variante = await VarianteActual.cargar();
+
+  runApp(ChangeNotifierProvider<VarianteActual>.value(
+    value: variante,
+    child: MIRDailyApp(
+      authService: authService,
+      apiService: apiService,
+      iaService: iaService,
+      resumenesApi: resumenesApi,
+      resumenesIa: resumenesIa,
+      armazon: armazonVariantes,
+    ),
+  ));
+}
+
+/// El armazón de las variantes, para `MIRDailyApp(armazon: …)`.
+Widget armazonVariantes(BuildContext context, {required bool justOnboarded}) =>
+    ArmazonVariantes(justOnboarded: justOnboarded);

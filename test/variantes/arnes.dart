@@ -1,0 +1,270 @@
+// Arnés de los tests de las variantes: la app montada como en main_variantes.dart (los mismos
+// providers que MIRDailyApp), con dobles SIN RED.
+//
+// Nada de esto sale a internet: `ApiSinRed` hereda de `ApiService` (como los dobles del resto de la
+// suite) y le inyecta un cliente HTTP simulado que contesta 503 a todo; los demás clientes
+// (resúmenes, carpetas, mapas, tutoriales, avisos, créditos) van por ese mismo cliente. Las pocas
+// respuestas que una pantalla necesita para pintarse (el perfil, el progreso, el daily) se
+// sobrescriben aquí con datos de prueba. Nunca se escribe en producción.
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:mirdaily_app/core/models/models.dart';
+import 'package:mirdaily_app/core/models/progress.dart';
+import 'package:mirdaily_app/core/models/tutoriales.dart';
+import 'package:mirdaily_app/core/providers/auth_provider.dart';
+import 'package:mirdaily_app/core/providers/daily_provider.dart';
+import 'package:mirdaily_app/core/providers/progress_provider.dart';
+import 'package:mirdaily_app/core/providers/quiz_provider.dart';
+import 'package:mirdaily_app/core/providers/saved_questions_provider.dart';
+import 'package:mirdaily_app/core/providers/settings_provider.dart';
+import 'package:mirdaily_app/core/providers/user_provider.dart';
+import 'package:mirdaily_app/core/services/api_service.dart';
+import 'package:mirdaily_app/core/services/auth_service.dart';
+import 'package:mirdaily_app/core/services/avisos_service.dart';
+import 'package:mirdaily_app/core/services/carpetas.dart';
+import 'package:mirdaily_app/core/services/creditos_ia_service.dart';
+import 'package:mirdaily_app/core/services/ia_service.dart';
+import 'package:mirdaily_app/core/services/mapas_api.dart';
+import 'package:mirdaily_app/core/services/reportes_api.dart';
+import 'package:mirdaily_app/core/services/tutoriales_api.dart';
+import 'package:mirdaily_app/core/theme/app_theme.dart';
+import 'package:mirdaily_app/features/focus/providers/focus_provider.dart';
+import 'package:mirdaily_app/features/progress/celebracion_logros.dart';
+import 'package:mirdaily_app/features/resumenes/resumenes_api.dart';
+import 'package:mirdaily_app/features/resumenes/resumenes_ia.dart';
+import 'package:mirdaily_app/features/tutorial/tutorial_overlay.dart';
+import 'package:mirdaily_app/features/tutorial/tutoriales_controller.dart';
+import 'package:mirdaily_app/variantes/comun/armazon_variantes.dart';
+import 'package:mirdaily_app/variantes/comun/variante.dart';
+
+const String kBase = 'https://api.sin-red.test';
+
+/// Una sesión guardada válida, sin red: restaurarla no pregunta a nadie.
+class AuthSinRed extends AuthService {
+  @override
+  Future<AuthSession?> loadSession() async => AuthSession(
+        accessToken: 'token-de-prueba',
+        refreshToken: 'r',
+        expiresAt: DateTime.now().add(const Duration(days: 1)),
+        userId: 'u-prueba',
+      );
+
+  @override
+  Future<AuthSession> refresh(AuthSession session) async => session;
+
+  @override
+  Future<void> clearSession() async {}
+}
+
+/// Todas las peticiones que llegarían a la red. Ninguna sale: contestan 503 (o lo que diga [respuesta]).
+class RedFalsa {
+  final List<http.BaseRequest> pedidas = [];
+
+  /// Para las pocas rutas que una prueba quiere que contesten.
+  http.Response? Function(http.Request req)? respuesta;
+
+  late final http.Client cliente = MockClient((req) async {
+    pedidas.add(req);
+    final r = respuesta?.call(req);
+    return r ?? http.Response(jsonEncode({'success': false, 'error': 'sin red (test)'}), 503);
+  });
+}
+
+enum EstadoDaily { listo, hecho, error }
+
+DailyQuestion _pregunta(int i, String asignatura) => DailyQuestion(
+      id: 'q$i',
+      subject: asignatura,
+      statement: 'Pregunta de prueba $i',
+      options: const ['Uno', 'Dos', 'Tres', 'Cuatro'],
+      correctAnswer: 1,
+    );
+
+ProgressSnapshot progresoDePrueba() => ProgressSnapshot.fromJson({
+      'progress': {
+        'level': 12,
+        'maxLevel': 100,
+        'xpTotal': 3665,
+        'xpIntoLevel': 90,
+        'xpForNext': 475,
+        'currentStreak': 9,
+        'longestStreak': 14,
+        'streakFreezes': 2,
+        'streakMultiplier': 1.15,
+        'lastActiveDay': '2026-11-22',
+        'xpToday': 120,
+        'xpTodayTotal': 300,
+        'dailyCap': 300,
+      },
+      'daily': const [],
+      'weekly': const [],
+    });
+
+class ApiSinRed extends ApiService {
+  ApiSinRed(AuthService auth, RedFalsa red, {this.daily = EstadoDaily.hecho, this.tutorialesVistos = true})
+      : super(auth, client: red.cliente);
+
+  EstadoDaily daily;
+  bool tutorialesVistos;
+
+  @override
+  Future<List<DailyQuestion>> getDailyQuestions() async {
+    switch (daily) {
+      case EstadoDaily.hecho:
+        throw const ApiException(409, 'Ya hiciste el daily de hoy', alreadyCompleted: true);
+      case EstadoDaily.error:
+        throw const ApiException(503, 'Sin conexión con el servidor.');
+      case EstadoDaily.listo:
+        return [
+          for (final (i, a) in const ['Cardiología', 'Digestivo', 'Neurología', 'Infecciosas', 'Ginecología'].indexed)
+            _pregunta(i, a),
+        ];
+    }
+  }
+
+  @override
+  Future<UserProfile> getProfile() async => UserProfile(
+        id: 'u-prueba',
+        username: 'residente',
+        displayName: 'Residente de prueba',
+        avatarId: 3,
+        onboardingCompleted: true,
+        medicalYear: 6,
+        mirSpecialty: 'Cardiología',
+        university: 'Universidad de prueba',
+        tutorialsSeen: tutorialesVistos ? tutorialesApp.keys.toList() : const [],
+      );
+
+  @override
+  Future<ProgressSnapshot> getProgress() async => progresoDePrueba();
+}
+
+/// Lo que devuelve [montarVariantes]: los dobles, para inspeccionarlos.
+class Montaje {
+  Montaje(this.auth, this.api, this.red, this.authProvider, this.variante, this.tutoriales);
+
+  final AuthSinRed auth;
+  final ApiSinRed api;
+  final RedFalsa red;
+  final AuthProvider authProvider;
+  final VarianteActual variante;
+  final Tutoriales tutoriales;
+}
+
+/// Monta el armazón de las variantes como lo monta la app tras el login (sesión ya restaurada).
+Future<Montaje> montarVariantes(
+  WidgetTester tester, {
+  Variante variante = Variante.a,
+  Size tamano = const Size(390, 844),
+  EstadoDaily daily = EstadoDaily.hecho,
+  bool tutorialesVistos = true,
+  Map<String, Object> prefs = const {},
+}) async {
+  // Corta el diálogo de recordatorios antes de que llame al plugin de notificaciones.
+  SharedPreferences.setMockInitialValues({'daily_reminder_prompted': true, ...prefs});
+  tester.view.devicePixelRatio = 1.0;
+  tester.view.physicalSize = tamano;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+
+  // Los canales del plugin app_links (lo escucha AuthProvider) no existen en un test.
+  for (final canal in const ['com.llfbandit.app_links/messages', 'com.llfbandit.app_links/events']) {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel(canal), (call) async => null);
+  }
+
+  final red = RedFalsa();
+  // Los tutoriales: lo visto vive en el perfil; el POST de «visto» contesta bien.
+  red.respuesta = (req) => req.url.path.contains('tutorial')
+      ? http.Response(jsonEncode({'success': true, 'tutorials_seen': []}), 200)
+      : null;
+  final auth = AuthSinRed();
+  final api = ApiSinRed(auth, red, daily: daily, tutorialesVistos: tutorialesVistos);
+  final authProvider = AuthProvider(authService: auth, apiService: api);
+  await authProvider.bootstrap();
+  final ia = IaService(token: api.validToken, baseUrl: kBase, client: api.clienteConSesion);
+  final resumenes = ResumenesApi(token: api.validToken, baseUrl: kBase, client: api.clienteConSesion);
+  final actual = VarianteActual(variante);
+  late Tutoriales tutoriales;
+
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider<VarianteActual>.value(value: actual),
+        Provider<ApiService>.value(value: api),
+        Provider<IaService>.value(value: ia),
+        Provider<ResumenesApi>.value(value: resumenes),
+        Provider<ResumenesIa>.value(value: ResumenesIa(ia)),
+        Provider<CarpetasApi>(create: (_) => CarpetasApi(token: api.validToken, baseUrl: kBase, client: api.clienteConSesion)),
+        Provider<MapasApi>(
+          create: (_) => MapasApi(token: api.validToken, supabaseUrl: kBase, anonKey: 'anon', client: api.clienteConSesion),
+        ),
+        Provider<ReportesApi>(create: (_) => ReportesApi(token: api.validToken, baseUrl: kBase, client: api.clienteConSesion)),
+        ChangeNotifierProvider<AuthProvider>.value(value: authProvider),
+        ChangeNotifierProvider(create: (_) => DailyProvider(api)),
+        ChangeNotifierProxyProvider<AuthProvider, CreditosIa>(
+          create: (_) => CreditosIa(CreditosApi(token: api.validToken, baseUrl: kBase, client: api.clienteConSesion)),
+          update: (_, a, c) => c!..setUsuario(a.status == AuthStatus.authenticated ? a.userId : null),
+        ),
+        ChangeNotifierProxyProvider<AuthProvider, Avisos>(
+          create: (_) => Avisos(AvisosApi(token: api.validToken, baseUrl: kBase, client: api.clienteConSesion)),
+          update: (_, a, av) => av!..setUsuario(a.status == AuthStatus.authenticated ? a.userId : null),
+        ),
+        ChangeNotifierProxyProvider<AuthProvider, ProgressProvider>(
+          create: (_) => ProgressProvider(api),
+          update: (_, a, p) => p!..setUsuario(a.status == AuthStatus.authenticated ? a.userId : null),
+        ),
+        ChangeNotifierProxyProvider2<AuthProvider, ProgressProvider, Tutoriales>(
+          create: (_) => tutoriales = Tutoriales(TutorialesApi(token: api.validToken, baseUrl: kBase, client: api.clienteConSesion)),
+          update: (_, a, p, t) => t!
+            ..sincronizar(
+              usuario: a.status == AuthStatus.authenticated ? a.userId : null,
+              perfil: a.profile,
+              celebrando: p.celebracionLista,
+            ),
+        ),
+        ChangeNotifierProvider(create: (_) => SettingsProvider()),
+        ChangeNotifierProvider(create: (_) => SavedQuestionsProvider()),
+        ChangeNotifierProvider(create: (_) => QuizProvider()),
+        ChangeNotifierProvider(create: (_) => UserProvider()),
+        ChangeNotifierProvider(create: (_) => FocusProvider()),
+      ],
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.lightTheme,
+        home: const ArmazonVariantes(),
+        builder: (context, child) => Stack(
+          textDirection: TextDirection.ltr,
+          children: [
+            child ?? const SizedBox(),
+            const Positioned.fill(child: CelebracionLogros()),
+            const Positioned.fill(child: TutorialOverlay()),
+          ],
+        ),
+      ),
+    ),
+  );
+  await bombear(tester, 12);
+  return Montaje(auth, api, red, authProvider, actual, tutoriales);
+}
+
+/// Fotogramas cortos en vez de `pumpAndSettle`: varias pantallas animan sin fin.
+Future<void> bombear(WidgetTester tester, [int veces = 10, int ms = 100]) async {
+  for (var i = 0; i < veces; i++) {
+    await tester.pump(Duration(milliseconds: ms));
+  }
+}
+
+/// Toca y deja que la animación llegue.
+Future<void> tocar(WidgetTester tester, Finder f, {int veces = 10}) async {
+  expect(f, findsWidgets, reason: 'no está: $f');
+  await tester.tap(f.first, warnIfMissed: false);
+  await bombear(tester, veces);
+}
