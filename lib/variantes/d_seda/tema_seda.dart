@@ -5,27 +5,40 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 
-// La estética de la variante D: blanco cálido, tinta casi negra y un solo acento (el coral de la
-// marca), Lexend con aire, superficies sin bordes de tinta ni sombras duras. Lo que la hace
+// La estética de la variante D: el papel de la marca (el mismo que el del daily), tinta casi negra
+// para el texto y el coral de MIRDaily como protagonista (la lente de la isla, lo destacado, los
+// botones principales y los detalles vivos), Lexend con aire, superficies sin bordes de tinta ni
+// sombras duras. Lo que la hace
 // «premium» no es el color sino el movimiento: todo lo que se toca se hunde y vuelve con un muelle,
 // y vibra suave.
 
-const Color kFondoSeda = Color(0xFFF4F3F0);
+const Color kFondoSeda = Color(0xFFFAF7F4); // el papel de la marca (AppColors.background)
 const Color kSuperficieSeda = Colors.white;
 const Color kTintaSeda = Color(0xFF151515);
 const Color kGrisSeda = Color(0xFF8C8A85);
 const Color kGrisClaroSeda = Color(0xFFB9B6B0);
-const Color kLineaSeda = Color(0xFFE9E7E3);
-const Color kAcentoSeda = Color(0xFFE48F7E);
+const Color kLineaSeda = Color(0xFFEFE6E2);
+const Color kAcentoSeda = Color(0xFFE8A598); // el coral de la marca
+const Color kAcentoOscuroSeda = Color(0xFFD68C7F);
+/// Coral con contraste suficiente para texto y cifras sobre el papel.
+const Color kAcentoProfundoSeda = Color(0xFFC0685A);
+const Color kAcentoSuaveSeda = Color(0xFFFBEDEA);
+
+/// El degradado coral de lo principal (la lente, «Para ti», los botones).
+const LinearGradient kDegradadoCoral = LinearGradient(
+  begin: Alignment.topLeft,
+  end: Alignment.bottomRight,
+  colors: [Color(0xFFEBAA9C), Color(0xFFD9867A)],
+);
 
 /// La curva «enfática» de la D: arranca rápido y se posa despacio.
 const Cubic kCurvaSeda = Cubic(0.2, 0.9, 0.2, 1);
 
 ThemeData temaSeda(ThemeData base) => base.copyWith(
   scaffoldBackgroundColor: kFondoSeda,
-  colorScheme: base.colorScheme.copyWith(primary: kTintaSeda, secondary: kAcentoSeda, surface: kSuperficieSeda),
+  colorScheme: base.colorScheme.copyWith(primary: kAcentoOscuroSeda, secondary: kAcentoSeda, surface: kSuperficieSeda),
   textTheme: base.textTheme.apply(bodyColor: kTintaSeda, displayColor: kTintaSeda, fontFamily: 'Lexend'),
-  progressIndicatorTheme: const ProgressIndicatorThemeData(color: kTintaSeda),
+  progressIndicatorTheme: const ProgressIndicatorThemeData(color: kAcentoOscuroSeda),
   splashFactory: NoSplash.splashFactory,
   highlightColor: Colors.transparent,
 );
@@ -33,12 +46,12 @@ ThemeData temaSeda(ThemeData base) => base.copyWith(
 /// Sombra suave de superficie (nada de sombras duras: en la D la profundidad es luz, no tinta).
 List<BoxShadow> sombraSeda([double fuerza = 1]) => [
   BoxShadow(
-    color: Colors.black.withValues(alpha: 0.05 * fuerza),
+    color: const Color(0xFF5A3027).withValues(alpha: 0.06 * fuerza),
     blurRadius: 18,
     offset: const Offset(0, 6),
   ),
   BoxShadow(
-    color: Colors.black.withValues(alpha: 0.03 * fuerza),
+    color: const Color(0xFF5A3027).withValues(alpha: 0.035 * fuerza),
     blurRadius: 3,
     offset: const Offset(0, 1),
   ),
@@ -408,7 +421,7 @@ class _FilaSedaState extends State<FilaSeda> {
           widget.alCambiar!(v);
         },
         activeThumbColor: Colors.white,
-        activeTrackColor: kTintaSeda,
+        activeTrackColor: kAcentoOscuroSeda,
         inactiveThumbColor: Colors.white,
         inactiveTrackColor: kLineaSeda,
         trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
@@ -429,7 +442,7 @@ class _FilaSedaState extends State<FilaSeda> {
       },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 120),
-        color: _abajo ? const Color(0xFFF1EFEB) : Colors.transparent,
+        color: _abajo ? const Color(0xFFF9EFEB) : Colors.transparent,
         padding: const EdgeInsets.fromLTRB(14, 11, 12, 11),
         child: Row(
           children: [
@@ -491,7 +504,7 @@ class GloboSeda extends StatelessWidget {
       child: Container(
         constraints: const BoxConstraints(minWidth: 22),
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-        decoration: BoxDecoration(color: kAcentoSeda, borderRadius: BorderRadius.circular(99)),
+        decoration: BoxDecoration(color: kAcentoOscuroSeda, borderRadius: BorderRadius.circular(99)),
         child: Text(
           n > 9 ? '9+' : '$n',
           textAlign: TextAlign.center,
@@ -522,7 +535,6 @@ class BotonSeda extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final activo = onTap != null && !ocupado;
-    final fondo = claro ? kSuperficieSeda : kTintaSeda;
     final tinta = claro ? kTintaSeda : Colors.white;
     return Pulsable(
       onTap: activo ? onTap : null,
@@ -533,9 +545,13 @@ class BotonSeda extends StatelessWidget {
           height: 54,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: fondo,
+            color: claro ? kSuperficieSeda : null,
+            gradient: claro ? null : kDegradadoCoral,
             borderRadius: BorderRadius.circular(18),
             border: claro ? Border.all(color: kLineaSeda) : null,
+            boxShadow: claro
+                ? null
+                : [BoxShadow(color: kAcentoOscuroSeda.withValues(alpha: 0.35), blurRadius: 16, offset: const Offset(0, 6))],
           ),
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 200),

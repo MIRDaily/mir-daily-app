@@ -242,9 +242,9 @@ class _ArmazonSedaState extends State<ArmazonSeda> {
     ];
 
     // Mientras una herramienta se abre encima (ver RutaSeda), la portada entera —páginas e isla—
-    // retrocede: se encoge, redondea sus esquinas y deja ver un fondo casi negro.
+    // retrocede: se encoge, redondea sus esquinas y deja ver un fondo casi negro (cálido).
     return ColoredBox(
-      color: const Color(0xFF0E0E0E),
+      color: const Color(0xFF1E1412),
       child: ValueListenableBuilder<double>(
         valueListenable: profundidadSeda,
         child: _contenido(size, tema, paginas),

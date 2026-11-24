@@ -104,29 +104,29 @@ class _ParaTi extends StatelessWidget {
           gradient: const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFF1C1B1A), Color(0xFF111111)],
+            colors: [kAcentoSeda, kAcentoOscuroSeda],
           ),
-          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.18), blurRadius: 26, offset: const Offset(0, 12))],
+          boxShadow: [BoxShadow(color: kAcentoOscuroSeda.withValues(alpha: 0.4), blurRadius: 28, offset: const Offset(0, 12))],
         ),
         child: Stack(clipBehavior: Clip.none, children: [
           // Un halo del acento en la esquina, que respira despacio.
           const Positioned(right: -60, top: -70, child: _Halo()),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(punto != null ? 'PARA TI' : 'SIMULACRO',
-                style: const TextStyle(color: kAcentoSeda, fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: 1.6)),
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: 1.6)),
             const SizedBox(height: 8),
             const Text('Simulacro a tu medida',
                 style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.6)),
             const SizedBox(height: 6),
-            Text(descripcionAMedida(punto), style: TextStyle(color: Colors.white.withValues(alpha: 0.68), fontSize: 13.5, height: 1.4)),
+            Text(descripcionAMedida(punto), style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 13.5, height: 1.4)),
             const SizedBox(height: 16),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(99)),
               child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                Text('Empezar', style: TextStyle(color: kTintaSeda, fontWeight: FontWeight.w600, fontSize: 14)),
+                Text('Empezar', style: TextStyle(color: kAcentoProfundoSeda, fontWeight: FontWeight.w600, fontSize: 14)),
                 SizedBox(width: 6),
-                Icon(Icons.arrow_forward_rounded, size: 18, color: kTintaSeda),
+                Icon(Icons.arrow_forward_rounded, size: 18, color: kAcentoProfundoSeda),
               ]),
             ),
           ]),
@@ -177,8 +177,8 @@ class _HaloState extends State<_Halo> with SingleTickerProviderStateMixin {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: RadialGradient(colors: [
-                    kAcentoSeda.withValues(alpha: 0.26 + 0.16 * v),
-                    kAcentoSeda.withValues(alpha: 0),
+                    Colors.white.withValues(alpha: 0.22 + 0.14 * v),
+                    Colors.white.withValues(alpha: 0),
                   ]),
                 ),
               ),
@@ -636,7 +636,7 @@ class _PortadaVersusSedaState extends State<PortadaVersusSeda> with SingleTicker
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${i + 1}', style: const TextStyle(color: kAcentoSeda, fontWeight: FontWeight.w600, fontSize: 15)),
+              Text('${i + 1}', style: const TextStyle(color: kAcentoProfundoSeda, fontWeight: FontWeight.w600, fontSize: 15)),
               const SizedBox(width: 14),
               Expanded(child: Text(t, style: const TextStyle(color: kTintaSeda, fontSize: 14, height: 1.45))),
             ]),
@@ -728,12 +728,12 @@ class _Casilla extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final borde = error ? const Color(0xFFE0806F) : (activa ? kTintaSeda : (caracter != null ? kGrisClaroSeda : kLineaSeda));
+    final borde = error ? const Color(0xFFE0806F) : (activa ? kAcentoOscuroSeda : (caracter != null ? kAcentoSeda : kLineaSeda));
     return AnimatedContainer(
       duration: const Duration(milliseconds: 180),
       curve: kCurvaSeda,
       decoration: BoxDecoration(
-        color: caracter != null ? const Color(0xFFF7F6F3) : kSuperficieSeda,
+        color: caracter != null ? kAcentoSuaveSeda : kSuperficieSeda,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: borde, width: activa ? 1.6 : 1.2),
       ),
@@ -770,7 +770,7 @@ class _CursorState extends State<_Cursor> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) =>
-      FadeTransition(opacity: _c, child: Container(width: 2, height: 24, color: kTintaSeda));
+      FadeTransition(opacity: _c, child: Container(width: 2, height: 24, color: kAcentoOscuroSeda));
 }
 
 // =============================================================================
@@ -822,7 +822,7 @@ class _Cifra extends StatelessWidget {
           duration: const Duration(milliseconds: 900),
           curve: kCurvaSeda,
           builder: (context, v, _) => Text(numeroEs(v.round()),
-              style: const TextStyle(color: kTintaSeda, fontSize: 26, fontWeight: FontWeight.w600, letterSpacing: -0.8)),
+              style: const TextStyle(color: kAcentoProfundoSeda, fontSize: 26, fontWeight: FontWeight.w600, letterSpacing: -0.8)),
         ),
         const SizedBox(height: 2),
         Text(texto, style: const TextStyle(color: kGrisSeda, fontSize: 12)),

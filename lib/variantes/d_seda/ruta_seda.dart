@@ -158,7 +158,7 @@ class _Transicion extends StatelessWidget {
         child: IgnorePointer(
           child: BackdropFilter(
             filter: ui.ImageFilter.blur(sigmaX: 22 * vc, sigmaY: 22 * vc),
-            child: ColoredBox(color: const Color(0xFF0B0B0B).withValues(alpha: 0.26 * vc)),
+            child: ColoredBox(color: const Color(0xFF3A1F1A).withValues(alpha: 0.24 * vc)),
           ),
         ),
       ),

@@ -400,7 +400,7 @@ class _IslaSedaState extends State<IslaSeda> with TickerProviderStateMixin {
                     child: Center(
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(color: kTintaSeda, borderRadius: BorderRadius.circular(99)),
+                        decoration: BoxDecoration(color: kAcentoProfundoSeda, borderRadius: BorderRadius.circular(99)),
                         child: AnimatedSwitcher(
                           duration: const Duration(milliseconds: 160),
                           transitionBuilder: (c, a) => FadeTransition(
@@ -456,11 +456,11 @@ class _IslaSedaState extends State<IslaSeda> with TickerProviderStateMixin {
               margin: const EdgeInsets.symmetric(horizontal: 6),
               padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
-                color: _atajoSobre == k ? const Color(0xFFF0EEEA) : Colors.transparent,
+                color: _atajoSobre == k ? kAcentoSuaveSeda : Colors.transparent,
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Row(children: [
-                Icon(_atajosAbiertos[k].icono, size: 20, color: kTintaSeda),
+                Icon(_atajosAbiertos[k].icono, size: 20, color: kAcentoOscuroSeda),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Text(_atajosAbiertos[k].titulo,
@@ -498,11 +498,13 @@ class _IslaSedaState extends State<IslaSeda> with TickerProviderStateMixin {
           top: (alto - altoLente) / 2,
           height: altoLente,
           child: DecoratedBox(
+            // La lente es coral: lo que se toca de la isla lleva el color de la marca.
             decoration: BoxDecoration(
-              color: Colors.white,
+              gradient: kDegradadoCoral,
               borderRadius: BorderRadius.circular(altoLente / 2),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.35), width: 1),
               boxShadow: [
-                BoxShadow(color: Colors.black.withValues(alpha: 0.10 + 0.06 * lupa), blurRadius: 12 + 8 * lupa, offset: Offset(0, 3 + 2 * lupa)),
+                BoxShadow(color: kAcentoOscuroSeda.withValues(alpha: 0.38 + 0.12 * lupa), blurRadius: 14 + 8 * lupa, offset: Offset(0, 4 + 2 * lupa)),
               ],
             ),
           ),
@@ -521,7 +523,7 @@ class _IslaSedaState extends State<IslaSeda> with TickerProviderStateMixin {
         // Recogida: una píldora con el icono activo.
         final recogidaIcono = Opacity(
           opacity: (1 - ea * 1.6).clamp(0.0, 1.0),
-          child: Center(child: Icon(widget.items[activo].activo, color: kTintaSeda, size: 24)),
+          child: Center(child: Icon(widget.items[activo].activo, color: kAcentoOscuroSeda, size: 24)),
         );
 
         return SizedBox(
@@ -545,7 +547,7 @@ class _IslaSedaState extends State<IslaSeda> with TickerProviderStateMixin {
                   filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF7F6F3).withValues(alpha: 0.78),
+                      color: const Color(0xFFFFFAF8).withValues(alpha: 0.8),
                       borderRadius: BorderRadius.circular(alto / 2),
                       border: Border.all(color: Colors.white.withValues(alpha: 0.9), width: 1),
                     ),
@@ -612,7 +614,7 @@ class _IslaSedaState extends State<IslaSeda> with TickerProviderStateMixin {
     final item = widget.items[i];
     final cerca = (1 - (i - centro).abs() / 0.9).clamp(0.0, 1.0);
     final escala = 1 + (0.06 + 0.24 * lupa) * cerca;
-    final color = Color.lerp(kGrisSeda, kTintaSeda, cerca)!;
+    final color = Color.lerp(kGrisSeda, Colors.white, cerca)!;
     final icono = Icon(cerca > 0.5 ? item.activo : item.icono, color: color, size: 24);
     final dentro = item.perfil ? GloboAvisos(child: AnilloNivel(lado: 30, child: icono)) : icono;
     return Transform.scale(scale: escala, child: Semantics(label: item.nombre, button: true, child: dentro));
