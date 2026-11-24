@@ -10,6 +10,7 @@ import 'package:mirdaily_app/variantes/c_hoy/paginas_hoy.dart';
 import 'package:mirdaily_app/variantes/comun/destinos.dart';
 import 'package:mirdaily_app/variantes/comun/secciones.dart';
 import 'package:mirdaily_app/variantes/comun/variante.dart';
+import 'package:mirdaily_app/variantes/d_seda/portadas_seda.dart';
 
 import 'arnes.dart';
 
@@ -30,6 +31,10 @@ Type tipoPortada(Variante v, Seccion s) => switch ((v, s)) {
       (Variante.c, Seccion.versus) => CapituloVersus,
       (Variante.c, Seccion.panel) => CapituloDatos,
       (Variante.c, Seccion.perfil) => CapituloTu,
+      (Variante.d, Seccion.studio) => PortadaStudioSeda,
+      (Variante.d, Seccion.versus) => PortadaVersusSeda,
+      (Variante.d, Seccion.panel) => PortadaPanelSeda,
+      (Variante.d, Seccion.perfil) => PortadaPerfilSeda,
     };
 
 /// La portada visible (las demás están montadas fuera de escena).
@@ -76,6 +81,9 @@ Future<void> irA(WidgetTester tester, Variante v, Seccion s) async {
       final lista = find.descendant(of: find.byType(PortadaDeHoy), matching: find.byType(Scrollable)).first;
       await bajarHasta(tester, clave('c.indice.${_paginaC(s)}'), lista: lista);
       await tocar(tester, clave('c.indice.${_paginaC(s)}'), veces: 8);
+    case Variante.d:
+      // Un toque en su icono de la isla.
+      await tocar(tester, clave('d.tab.${s.name}'), veces: 10);
   }
 }
 
@@ -101,7 +109,25 @@ Future<void> abrirHerramientaEn(WidgetTester tester, Variante v, Herramienta h) 
       await irA(tester, v, Seccion.studio);
       await bajarHasta(tester, clave('c.her.${h.id}'), lista: listaDe(v, Seccion.studio));
       await tocar(tester, clave('c.her.${h.id}'), veces: 12);
+    case Variante.d:
+      if (herramientasStudio.contains(h)) {
+        // Atajo: pulsación larga en Studio y la herramienta, desde donde se esté.
+        await tester.longPress(clave('d.tab.studio'));
+        await bombear(tester, 6);
+        await tocar(tester, clave('d.rapida.${h.id}'), veces: 12);
+      } else {
+        await irA(tester, v, Seccion.studio);
+        await bajarHasta(tester, clave('d.her.${h.id}'), lista: listaDe(v, Seccion.studio));
+        await tocar(tester, clave('d.her.${h.id}'), veces: 12);
+      }
   }
+}
+
+/// La D también llega a las herramientas por su tarjeta en la portada de Studio.
+Future<void> abrirHerramientaPorTarjetaD(WidgetTester tester, Herramienta h) async {
+  await irA(tester, Variante.d, Seccion.studio);
+  await bajarHasta(tester, clave('d.her.${h.id}'), lista: listaDe(Variante.d, Seccion.studio));
+  await tocar(tester, clave('d.her.${h.id}'), veces: 12);
 }
 
 /// Toca una fila de ajustes del Perfil de [v].

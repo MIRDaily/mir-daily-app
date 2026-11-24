@@ -91,6 +91,28 @@ void main() {
           await _foto(tester, 'C_2b_paleta');
           await tocar(tester, clave('c.paleta.cerrar'), veces: 6);
           await tocar(tester, clave('c.daily'), veces: 10);
+        case Variante.d:
+          // La lente a medio arrastre (con su rótulo), y los atajos de Studio.
+          final isla = tester.getRect(clave('d.isla'));
+          final g = await tester.startGesture(Offset(isla.center.dx, isla.center.dy));
+          await g.moveBy(const Offset(-20, 0));
+          await tester.pump();
+          for (var i = 0; i < 6; i++) {
+            await g.moveBy(const Offset(-16, 0));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          await bombear(tester, 3, 40);
+          await _foto(tester, 'D_2_salida_arrastre');
+          await g.moveBy(const Offset(40, 0));
+          await g.up();
+          await bombear(tester, 12);
+          await _irAlInicio(tester, v);
+          await tester.longPress(clave('d.tab.studio'));
+          await bombear(tester, 8);
+          await _foto(tester, 'D_2b_atajos');
+          // Fuera del menú (el centro del velo cae encima del menú y elegiría un atajo).
+          await tester.tapAt(const Offset(30, 120));
+          await bombear(tester, 8);
       }
       await _irAlInicio(tester, v);
 

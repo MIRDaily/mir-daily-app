@@ -2,19 +2,21 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Las tres variantes de navegación que lleva la APK.
-enum Variante { a, b, c }
+enum Variante { a, b, c, d }
 
 extension VarianteX on Variante {
   String get letra => switch (this) {
         Variante.a => 'A',
         Variante.b => 'B',
         Variante.c => 'C',
+        Variante.d => 'D',
       };
 
   String get nombre => switch (this) {
         Variante.a => 'Cartera',
         Variante.b => 'Órbita',
         Variante.c => 'Hoy',
+        Variante.d => 'Seda',
       };
 
   /// Una línea: qué la hace distinta.
@@ -22,6 +24,7 @@ extension VarianteX on Variante {
         Variante.a => 'Tarjetas de pegatina que se sacan del montón.',
         Variante.b => 'Un solo botón: arrastra desde el orbe y suelta.',
         Variante.c => 'Busca cualquier cosa o mira lo que toca hoy.',
+        Variante.d => 'Lo de siempre, pulido: una isla que se desliza y responde.',
       };
 }
 
@@ -31,6 +34,7 @@ Variante? varianteDeSabor(String? sabor) => switch (sabor) {
       'cartera' => Variante.a,
       'orbita' => Variante.b,
       'hoy' => Variante.c,
+      'seda' => Variante.d,
       _ => null,
     };
 

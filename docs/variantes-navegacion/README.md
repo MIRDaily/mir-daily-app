@@ -14,6 +14,7 @@ instaladas todas a la vez:
 | `cartera` | Cartera | `com.mirdaily.app.cartera` | Solo la A |
 | `orbita` | Órbita | `com.mirdaily.app.orbita` | Solo la B |
 | `hoy` | Hoy | `com.mirdaily.app.hoy` | Solo la C |
+| `seda` | Seda | `com.mirdaily.app.seda` | Solo la D |
 
 ```
 flutter build apk --release --target-platform android-arm64 -t lib/main_variantes.dart --flavor todas --dart-define=BUILD_LABEL=VARIANTES
@@ -28,13 +29,14 @@ son los mismos. Con sabores, `flutter build`/`run` en este worktree necesitan `-
 
 ---
 
-## Las tres variantes
+## Las variantes
 
 | | Paradigma | Estética | Elemento principal (`anclaNavPestanas`) |
 |---|---|---|---|
 | **A · Cartera** | Tarjetas apiladas que se sacan del montón | Kit sticker evolucionado | El canto de la cartera, abajo |
 | **B · Órbita** | Navegación radial por gesto desde un solo botón | Cristal nocturno con profundidad | El orbe, abajo en el centro |
 | **C · Hoy** | Paleta de comandos y portada editorial de lo que toca hoy | Editorial suizo: papel, tinta y rojo | La barra «Buscar o ir a…», abajo |
+| **D · Seda** | Lo de siempre (secciones a los lados, una barra abajo) llevado al detalle | Premium y minimalista: blanco cálido, tinta y un acento | La isla de cristal, abajo |
 
 ### A · Cartera
 
@@ -85,6 +87,61 @@ un buscador que llega a todo. «Lo que toca hoy» vive aquí, nunca en el Panel.
 | Inicio | Salida del daily | Paleta | Studio | Panel | Perfil | Herramienta |
 |---|---|---|---|---|---|---|
 | ![](capturas/C_1_inicio.png) | ![](capturas/C_2_salida_hoy.png) | ![](capturas/C_2b_paleta.png) | ![](capturas/C_3_studio.png) | ![](capturas/C_4_panel.png) | ![](capturas/C_5_perfil.png) | ![](capturas/C_6_herramienta.png) |
+
+### D · Seda (añadida el 24/11/2026)
+
+Ninguna de las tres convenció. La petición fue algo «mucho más premium, minimalista y elegante, muy
+dinámico e intuitivo», con una animación «muy pulida» y que diera feedback. La D no inventa un
+paradigma raro: parte del gesto que ya se conoce (secciones a los lados y una barra abajo) y lo
+lleva al detalle.
+
+- **La isla.** Una barra flotante de cristal claro con cinco iconos, sin rótulos. Bajo el activo va
+  una lente blanca que viaja como un líquido: el borde que va delante corre y el de detrás llega
+  después, así que se estira y se recoge. Si deslizas el dedo por la isla, la lente lo sigue,
+  agranda el icono que tiene debajo, sacude con un toque háptico cada vez que pasa a otro y muestra
+  su nombre encima; al soltar, se asienta con un muelle y te lleva allí.
+- **Pulsación larga = atajos.** Mantener pulsado un icono despliega sus atajos sobre la isla (en
+  Studio, las herramientas; en Versus, crear sala, unirse o escanear; en Perfil, Inbox,
+  Notificaciones y Créditos), y se elige arrastrando y soltando sin levantar el dedo.
+- **Las secciones están a los lados**, como siempre, y se pasan también deslizando la pantalla. Lo
+  que se va se queda detrás: retrocede, se encoge un poco y se oscurece, mientras lo que llega pasa
+  por encima. Un salto de varias secciones se hace en una sola página, sin barrido.
+- **Al leer, la isla se recoge** en una píldora con el icono activo, y vuelve al subir o al tocarla.
+- **Títulos grandes** que, al hacer scroll, se convierten en una barra compacta translúcida.
+- **Herramientas que crecen desde su tarjeta.** Todo lo que se pulsa se hunde con un muelle y vibra
+  suave.
+- **Detalles.** El código de Versus va en seis casillas que saltan al escribir, se envía solo al
+  completar el sexto carácter y tiembla si el código no vale. Los ajustes van en grupos de esquinas
+  redondeadas, al estilo de los del sistema.
+- **Estética.** Blanco cálido, tinta casi negra, un solo acento (el coral de la marca, en la lente y
+  en los detalles) y Lexend con aire. El daily sigue igual: la isla flota sobre su papel, que es
+  primo del blanco de la D.
+
+**Qué la hace distinta.** Es la que menos hay que aprender (se usa como la barra de siempre) y la
+que más responde: cada toque, arrastre y cambio tiene movimiento físico y háptica.
+
+Elemento principal (`anclaNavPestanas`): la isla. App aparte: «Seda» (`--flavor seda`,
+`com.mirdaily.app.seda`).
+
+| Inicio | Arrastre por la isla | Atajos (pulsación larga) | Studio | Panel | Perfil | Herramienta |
+|---|---|---|---|---|---|---|
+| ![](capturas/D_1_inicio.png) | ![](capturas/D_2_salida_arrastre.png) | ![](capturas/D_2b_atajos.png) | ![](capturas/D_3_studio.png) | ![](capturas/D_4_panel.png) | ![](capturas/D_5_perfil.png) | ![](capturas/D_6_herramienta.png) |
+
+**Caminos en la D** (los prueba `destinos_test.dart`, como los de las otras tres):
+
+| Destinos | Camino |
+|---|---|
+| Daily, Studio, Versus, Panel y Perfil | Un toque en su icono de la isla, deslizar el dedo por la isla y soltar, o deslizar la pantalla |
+| Las ocho herramientas y el simulacro a tu medida | Studio → su tarjeta, o pulsación larga en Studio → su atajo, desde cualquier sección |
+| GramSwipe y MedGuess | Studio → «Juego rápido». MedGuess también en los atajos del Daily |
+| Progreso mensual y aviso de resúmenes | Portada de Studio (si hay datos o pendientes) |
+| Versus: crear, unirse con código, escanear | Sección Versus, o pulsación larga en Versus |
+| Panel (`PanelSection`) | Sección Panel |
+| Carné, racha, récord y dailys | Perfil: cifras bajo el nombre; el carné en «Tu carné» |
+| Anillo de nivel y nivel | Alrededor del icono de Perfil y del avatar; «Nivel N · rango» bajo el nombre; la tarjeta en «Tu progreso» |
+| Avatar, datos, campos del carné | Tocar el avatar; Perfil → Cuenta; el engranaje del carné |
+| Inbox, Notificaciones, Créditos de IA, Navegación | Perfil → sus grupos, o pulsación larga en Perfil |
+| Resto de ajustes, Premium y cerrar sesión | Perfil → sus grupos |
 
 En tablet apaisada (1280×800): ![A](capturas/A_7_tablet_studio.png) ![B](capturas/B_7_tablet_studio.png) ![C](capturas/C_7_tablet_studio.png)
 
@@ -341,10 +398,11 @@ cambiar más `main.dart`. Si en `v7` se añade un servicio al arranque, hay que 
 
 - `flutter analyze`: 0 errores y 295 avisos, los mismos que en `v7`. Ninguno es de `lib/variantes/`
   ni de `test/variantes/`.
-- `flutter test`: 975 en verde (798 de siempre más 177 nuevos).
-  - `destinos_test.dart`: 120 pruebas, los 40 destinos × 3 variantes.
-  - `contratos_test.dart`: 51 pruebas (incluidas las de las apps de una sola variante).
-  - `capturas_test.dart`: 6 pruebas, que generan las 23 capturas.
+- `flutter test`: 1036 en verde (798 de siempre más 238 nuevos).
+  - `destinos_test.dart`: 161 pruebas, los 40 destinos × 4 variantes y las tarjetas de herramientas de la D.
+  - `contratos_test.dart`: los contratos en las cuatro, las apps de una sola variante, y el arrastre y la
+    recogida de la isla de la D.
+  - `capturas_test.dart`: 8 pruebas, que generan las 31 capturas.
 - Los tests usan dobles sin red. `ApiSinRed` hereda de `ApiService` con un cliente HTTP simulado
   que contesta 503 a todo; el resto de clientes van por él. Además, el entorno de test de Flutter
   devuelve 400 a cualquier otra conexión. Nunca se escribe en producción.

@@ -109,6 +109,11 @@ android {
             applicationIdSuffix = ".hoy"
             manifestPlaceholders["appLabel"] = "Hoy"
         }
+        create("seda") {
+            dimension = "variante"
+            applicationIdSuffix = ".seda"
+            manifestPlaceholders["appLabel"] = "Seda"
+        }
     }
 
     buildTypes {

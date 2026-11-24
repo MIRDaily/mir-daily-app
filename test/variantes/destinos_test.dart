@@ -99,6 +99,7 @@ final List<Destino> destinos = [
       Variante.a => find.text('Simulacro a tu medida'),
       Variante.b => clave('b.amedida'),
       Variante.c => find.text('GENERAR SESIÓN'),
+      Variante.d => clave('d.amedida'),
     };
     await tocar(tester, tarjeta, veces: 10);
     expect(find.byType(SimulacroAMedidaSheet), findsOneWidget);
@@ -163,6 +164,9 @@ final List<Destino> destinos = [
   }),
   Destino(22, 'Carné, racha, récord y dailys', (tester, v, m) async {
     await irA(tester, v, Seccion.perfil);
+    expect(find.textContaining(RegExp('[Rr]acha')), findsWidgets);
+    // En la D el carné sale en su hoja, desde «Tu carné».
+    if (v == Variante.d) await tocar(tester, clave('d.carne'), veces: 8);
     expect(find.byType(ProfileCard), findsOneWidget);
     expect(find.textContaining(RegExp('[Rr]acha')), findsWidgets);
     expect(find.textContaining(RegExp('[Rr]écord')), findsWidgets);
@@ -171,6 +175,13 @@ final List<Destino> destinos = [
   Destino(23, 'Anillo de nivel y nivel', (tester, v, m) async {
     expect(find.byType(AnilloNivel), findsWidgets, reason: 'el aro va en el elemento principal');
     await irA(tester, v, Seccion.perfil);
+    if (v == Variante.d) {
+      // En la D: el aro rodea el avatar, el nivel va bajo el nombre y «Tu progreso» abre la tarjeta.
+      expect(find.textContaining('Nivel 12'), findsWidgets);
+      await tocar(tester, clave('d.progreso'), veces: 8);
+      expect(find.byType(ProgressSection), findsOneWidget);
+      return;
+    }
     await bajarHasta(tester, find.byType(ProgressSection), lista: listaDe(v, Seccion.perfil));
     expect(find.text('12'), findsWidgets, reason: 'el nivel del doble');
   }),
@@ -178,8 +189,9 @@ final List<Destino> destinos = [
   Destino(25, 'Editar tus datos', (t, v, m) => _ajusteMuestra(t, v, 'datos', find.text('Tus datos'))),
   Destino(26, 'Campos del carné', (tester, v, m) async {
     await irA(tester, v, Seccion.perfil);
+    if (v == Variante.d) await tocar(tester, clave('d.carne'), veces: 8);
     await tocar(tester, find.descendant(of: find.byType(ProfileCard), matching: find.byIcon(Icons.tune_rounded)), veces: 8);
-    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.byType(BottomSheet), findsWidgets);
   }),
   Destino(27, 'Rehacer el perfil', (tester, v, m) async {
     // El alta precarga los avatares por red; en un test toda petición HTTP da 400 (no sale nada a
@@ -236,6 +248,16 @@ void main() {
     // Las notificaciones locales no existen en un test.
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('dexterous.com/flutter/local_notifications'), (call) async => null);
+  });
+
+  testWidgets('D: las herramientas también se abren desde su tarjeta de Studio', (tester) async {
+    await montarVariantes(tester, variante: Variante.d);
+    for (final h in todasLasHerramientas) {
+      await abrirHerramientaPorTarjetaD(tester, h);
+      expect(find.byType(h.pantalla().runtimeType), findsOneWidget, reason: h.id);
+      await cerrarArriba(tester);
+    }
+    await tester.pump(const Duration(seconds: 3));
   });
 
   for (final v in Variante.values) {

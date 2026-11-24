@@ -21,6 +21,7 @@ import 'package:mirdaily_app/variantes/b_orbita/armazon_orbita.dart';
 import 'package:mirdaily_app/variantes/c_hoy/armazon_hoy.dart';
 import 'package:mirdaily_app/variantes/comun/secciones.dart';
 import 'package:mirdaily_app/variantes/comun/variante.dart';
+import 'package:mirdaily_app/variantes/d_seda/armazon_seda.dart';
 
 import 'arnes.dart';
 import 'caminos.dart';
@@ -33,6 +34,7 @@ Type tipoArmazon(Variante v) => switch (v) {
       Variante.a => ArmazonCartera,
       Variante.b => ArmazonOrbita,
       Variante.c => ArmazonHoy,
+      Variante.d => ArmazonSeda,
     };
 
 /// El atrás de Android: true si la app se habría cerrado (nadie reclamó la pulsación).
@@ -196,7 +198,17 @@ void main() {
           Variante.a => clave('a.canto'),
           Variante.b => clave('b.orbe'),
           Variante.c => clave('c.buscar'),
+          Variante.d => null,
         };
+        // En la D, la pulsación larga de la isla son los atajos de cada icono; la variante se cambia
+        // con la pastilla o en Perfil → Navegación.
+        if (principal == null) {
+          await tocarAjuste(tester, v, 'navegacion');
+          expect(clave('variantes.hoja.A'), findsOneWidget);
+          await tocar(tester, clave('variantes.hoja.${Variante.values[(v.index + 2) % Variante.values.length].letra}'), veces: 12);
+          expect(find.byType(tipoArmazon(Variante.values[(v.index + 2) % Variante.values.length])), findsOneWidget);
+          return;
+        }
         await tester.longPress(principal);
         await bombear(tester, 8);
         expect(clave('variantes.hoja.A'), findsOneWidget);
@@ -242,6 +254,7 @@ void main() {
           Variante.a => clave('a.canto'),
           Variante.b => clave('b.orbe'),
           Variante.c => clave('c.barra'),
+          Variante.d => clave('d.isla'),
         };
         final g = await tester.startGesture(tester.getCenter(principal));
         await g.moveBy(const Offset(0, -20));
@@ -288,6 +301,36 @@ void main() {
       }
     });
   }
+
+  testWidgets('D: arrastrar el dedo por la isla y soltar lleva a la sección de debajo', (tester) async {
+    await montarVariantes(tester, variante: Variante.d);
+    final desde = tester.getCenter(clave('d.tab.daily'));
+    final hasta = tester.getCenter(clave('d.tab.perfil'));
+    final g = await tester.startGesture(desde);
+    // Paso a paso, como un dedo: la lente lo sigue y cada sección que cruza es un toque háptico.
+    for (var i = 1; i <= 8; i++) {
+      await g.moveTo(Offset.lerp(desde, hasta, i / 8)!);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(find.text('Perfil'), findsWidgets, reason: 'el rótulo flotante dice adónde vas');
+    await g.up();
+    await bombear(tester, 12);
+    expect(portada(Variante.d, Seccion.perfil), findsOneWidget);
+    expect(sobre(tester).isVisible, isFalse);
+  });
+
+  testWidgets('D: la isla se recoge al bajar leyendo y vuelve al subir', (tester) async {
+    await montarVariantes(tester, variante: Variante.d);
+    await irA(tester, Variante.d, Seccion.studio);
+    double ancho() => tester.getSize(find.descendant(of: clave('d.isla'), matching: find.byType(Container)).first).width;
+    final abierta = ancho();
+    await tester.drag(listaDe(Variante.d, Seccion.studio), const Offset(0, -500));
+    await bombear(tester, 10);
+    expect(ancho(), lessThan(abierta * 0.5), reason: 'recogida en una píldora');
+    await tester.drag(listaDe(Variante.d, Seccion.studio), const Offset(0, 200));
+    await bombear(tester, 10);
+    expect(ancho(), closeTo(abierta, 1), reason: 'vuelve al subir');
+  });
 
   testWidgets('la pregunta de los recordatorios sale el primer arranque, una sola vez', (tester) async {
     await montarVariantes(tester, primerArranque: true);

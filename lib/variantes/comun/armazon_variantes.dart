@@ -14,6 +14,7 @@ import '../../features/versus/services/versus_links.dart';
 import '../a_cartera/armazon_cartera.dart';
 import '../b_orbita/armazon_orbita.dart';
 import '../c_hoy/armazon_hoy.dart';
+import '../d_seda/armazon_seda.dart';
 import 'acciones_versus.dart';
 import 'secciones.dart';
 import 'selector_variantes.dart';
@@ -170,6 +171,7 @@ class _ArmazonVariantesState extends State<ArmazonVariantes> with SingleTickerPr
       Variante.a => ArmazonCartera(puerto: _puerto, justOnboarded: entrada),
       Variante.b => ArmazonOrbita(puerto: _puerto, justOnboarded: entrada),
       Variante.c => ArmazonHoy(puerto: _puerto, justOnboarded: entrada),
+      Variante.d => ArmazonSeda(puerto: _puerto, justOnboarded: entrada),
     };
   }
 

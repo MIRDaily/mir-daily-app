@@ -189,7 +189,8 @@ class _PastillaVariantesState extends State<PastillaVariantes> {
     final actual = context.watch<VarianteActual>().valor;
     final pad = MediaQuery.paddingOf(context);
     return LayoutBuilder(builder: (context, c) {
-      final ancho = _abierta ? 3 * 30.0 + 2 * 4 + 12 + 28 : 74.0;
+      final n = Variante.values.length;
+      final ancho = _abierta ? n * 30.0 + (n - 1) * 4 + 12 + 28 : 26.0 + n * 14;
       final libreX = (c.maxWidth - ancho - 16).clamp(0.0, double.infinity);
       final libreY = (c.maxHeight - pad.top - pad.bottom - _alto - 140).clamp(0.0, double.infinity);
       final base = Offset(8 + _fx * libreX, pad.top + 10 + _fy * libreY);
@@ -241,7 +242,7 @@ class _PastillaVariantesState extends State<PastillaVariantes> {
                             context.read<VarianteActual>().cambiar(v);
                           },
                         ),
-                        if (v != Variante.c) const SizedBox(width: 4),
+                        if (v != Variante.values.last) const SizedBox(width: 4),
                       ],
                       const SizedBox(width: 6),
                       Icon(Icons.close_rounded, size: 16, color: Colors.white.withValues(alpha: 0.7)),
