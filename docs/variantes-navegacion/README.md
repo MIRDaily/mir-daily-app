@@ -14,7 +14,7 @@ instaladas todas a la vez:
 | `cartera` | Cartera | `com.mirdaily.app.cartera` | Solo la A |
 | `orbita` | Órbita | `com.mirdaily.app.orbita` | Solo la B |
 | `hoy` | Hoy | `com.mirdaily.app.hoy` | Solo la C |
-| `seda` | Seda | `com.mirdaily.app.seda` | Solo la D |
+| `seda` | Mirdaily Seda | `com.mirdaily.app.seda` | Solo la D |
 
 ```
 flutter build apk --release --target-platform android-arm64 -t lib/main_variantes.dart --flavor todas --dart-define=BUILD_LABEL=VARIANTES
@@ -131,7 +131,7 @@ lleva al detalle.
 **Qué la hace distinta.** Es la que menos hay que aprender (se usa como la barra de siempre) y la
 que más responde: cada toque, arrastre y cambio tiene movimiento físico y háptica.
 
-Elemento principal (`anclaNavPestanas`): la isla. App aparte: «Seda» (`--flavor seda`,
+Elemento principal (`anclaNavPestanas`): la isla. App aparte: «Mirdaily Seda» (`--flavor seda`,
 `com.mirdaily.app.seda`).
 
 | Carga | Carga, lista | Inicio | Arrastre por la isla | Atajos (pulsación larga) | Studio | Panel | Perfil | Herramienta |

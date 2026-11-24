@@ -112,7 +112,7 @@ android {
         create("seda") {
             dimension = "variante"
             applicationIdSuffix = ".seda"
-            manifestPlaceholders["appLabel"] = "Seda"
+            manifestPlaceholders["appLabel"] = "Mirdaily Seda"
         }
     }
 
