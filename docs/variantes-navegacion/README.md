@@ -117,15 +117,26 @@ lleva al detalle.
   en los detalles) y Lexend con aire. El daily sigue igual: la isla flota sobre su papel, que es
   primo del blanco de la D.
 
+- **Textos al grano** (25/11/2026). Ningún texto de la D se corta con «…»: cada tarjeta de Studio
+  dice en una línea lo que es («Exámenes a tu medida», «Párrafos con huecos»…), el aviso de
+  resúmenes es «4 párrafos por repasar · 3 de repaso · 1 nuevo» y los ajustes solo llevan detalle
+  cuando aporta algo (un estado o lo que hay dentro).
+- **Pantalla de carga propia** (`carga_seda.dart`, 25/11/2026). La misma precarga, la misma música
+  y el mismo «Continuar» que la de siempre, con la estética de la D: una aurora coral que respira
+  despacio, las partículas de la marca a media opacidad, el logo flotando sobre un halo y una frase
+  corta que cambia. La barra de progreso, al acabar, se convierte en el botón coral; al pulsarlo,
+  la interfaz se funde y el logo se acerca y se desenfoca antes de abrir el daily. Las otras tres
+  variantes y la app de siempre siguen con `LoadingScreen`.
+
 **Qué la hace distinta.** Es la que menos hay que aprender (se usa como la barra de siempre) y la
 que más responde: cada toque, arrastre y cambio tiene movimiento físico y háptica.
 
 Elemento principal (`anclaNavPestanas`): la isla. App aparte: «Seda» (`--flavor seda`,
 `com.mirdaily.app.seda`).
 
-| Inicio | Arrastre por la isla | Atajos (pulsación larga) | Studio | Panel | Perfil | Herramienta |
-|---|---|---|---|---|---|---|
-| ![](capturas/D_1_inicio.png) | ![](capturas/D_2_salida_arrastre.png) | ![](capturas/D_2b_atajos.png) | ![](capturas/D_3_studio.png) | ![](capturas/D_4_panel.png) | ![](capturas/D_5_perfil.png) | ![](capturas/D_6_herramienta.png) |
+| Carga | Carga, lista | Inicio | Arrastre por la isla | Atajos (pulsación larga) | Studio | Panel | Perfil | Herramienta |
+|---|---|---|---|---|---|---|---|---|
+| ![](capturas/D_0_carga.png) | ![](capturas/D_0b_carga_lista.png) | ![](capturas/D_1_inicio.png) | ![](capturas/D_2_salida_arrastre.png) | ![](capturas/D_2b_atajos.png) | ![](capturas/D_3_studio.png) | ![](capturas/D_4_panel.png) | ![](capturas/D_5_perfil.png) | ![](capturas/D_6_herramienta.png) |
 
 **Caminos en la D** (los prueba `destinos_test.dart`, como los de las otras tres):
 
@@ -369,6 +380,7 @@ profundidad de la B se hace a mano, con estructura fija.
 | Fichero | Cambio | Por qué |
 |---|---|---|
 | `lib/main.dart` | Parámetro opcional `armazon` (`ArmazonBuilder`) en `MIRDailyApp` y `StartupGate`, que llega a `_OnboardingGate`. Si es `null`, se monta `MainNavigation` como siempre | Es la única forma de montar otro armazón detrás del login, la carga y el onboarding sin duplicar `StartupGate`. Con el valor por defecto, la app de siempre no cambia |
+| `lib/main.dart` (25/11/2026) | Parámetro opcional `pantallaCarga` (`PantallaCargaBuilder`) en `MIRDailyApp` y `StartupGate`. Si es `null`, se monta `LoadingScreen` como siempre | Para que la D tenga su propia pantalla de carga con la misma precarga (`AppWarmup`) y el mismo `onContinue`. Con el valor por defecto, la app de siempre no cambia |
 | `pubspec.yaml` / `pubspec.lock` | Dependencia `animations` | Ver «Librerías» |
 | `android/app/build.gradle.kts` | Cuatro sabores (`todas`, `cartera`, `orbita`, `hoy`), cada uno con su `applicationIdSuffix` y su `manifestPlaceholders["appLabel"]`, y `packaging.jniLibs.excludes` de `x86_64`, `x86` y `armeabi-v7a` | Para que las variantes convivan entre ellas y con «MIRDaily» y «MIRDaily nueva». La exclusión hace falta en un emulador x86_64: las librerías x86_64 sueltas de MLKit, CameraX y datastore le hacían elegir ese ABI, donde no hay `libflutter.so`, y la app no arrancaba. Solo se compila arm64, que el emulador traduce. Un `ndk.abiFilters` no bastaba, y de paso la APK baja de 54 a 45 MB |
 | `android/app/src/main/AndroidManifest.xml` | `android:label="${appLabel}"` | Lo mismo |
@@ -398,11 +410,13 @@ cambiar más `main.dart`. Si en `v7` se añade un servicio al arranque, hay que 
 
 - `flutter analyze`: 0 errores y 295 avisos, los mismos que en `v7`. Ninguno es de `lib/variantes/`
   ni de `test/variantes/`.
-- `flutter test`: 1036 en verde (798 de siempre más 238 nuevos).
+- `flutter test`: 1043 en verde (798 de siempre más 245 nuevos).
   - `destinos_test.dart`: 161 pruebas, los 40 destinos × 4 variantes y las tarjetas de herramientas de la D.
   - `contratos_test.dart`: los contratos en las cuatro, las apps de una sola variante, y el arrastre y la
     recogida de la isla de la D.
-  - `capturas_test.dart`: 8 pruebas, que generan las 31 capturas.
+  - `capturas_test.dart`: 9 pruebas, que generan las 33 capturas (con las dos de la carga de la D).
+  - `carga_seda_test.dart`: la carga de la D (el «Continuar» llega con la precarga y abre al acabar
+    la salida) y que cada variante monta su pantalla de carga.
 - Los tests usan dobles sin red. `ApiSinRed` hereda de `ApiService` con un cliente HTTP simulado
   que contesta 503 a todo; el resto de clientes van por él. Además, el entorno de test de Flutter
   devuelve 400 a cualquier otra conexión. Nunca se escribe en producción.
@@ -425,6 +439,8 @@ lib/variantes/
   a_cartera/                         variante A: armazón (canto, cartera, muelle), kit y portadas
   b_orbita/                          variante B: armazón (orbe, anillo, profundidad), tema y portadas
   c_hoy/                             variante C: armazón (pila de páginas, barra), paleta, Hoy y capítulos
+  d_seda/                            variante D: isla, armazón, RutaSeda (desenfoques), tema, artes,
+                                     portadas y pantalla de carga
 test/variantes/                      arnés sin red, caminos, destinos, contratos y capturas
 docs/variantes-navegacion/capturas/  capturas generadas por los tests
 ```

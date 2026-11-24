@@ -112,7 +112,8 @@ final List<Destino> destinos = [
   Destino(7, 'Aviso de resúmenes', (tester, v, m) async {
     await irA(tester, v, Seccion.studio);
     await bombear(tester, 6);
-    final aviso = find.text('Tienes 4 párrafos para repasar');
+    // La D lo dice más corto.
+    final aviso = find.text(v == Variante.d ? '4 párrafos por repasar' : 'Tienes 4 párrafos para repasar');
     expect(aviso, findsOneWidget);
     await tocar(tester, aviso, veces: 12);
     expect(find.byType(ResumenesScreen), findsOneWidget);

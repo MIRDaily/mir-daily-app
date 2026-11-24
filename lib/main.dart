@@ -116,6 +116,9 @@ void main() async {
 /// [MainNavigation]; la APK de variantes (`main_variantes.dart`) pasa la suya.
 typedef ArmazonBuilder = Widget Function(BuildContext context, {required bool justOnboarded});
 
+/// La pantalla de carga que se enseña tras el login. Por defecto, [LoadingScreen].
+typedef PantallaCargaBuilder = Widget Function(BuildContext context, {required AppWarmup warmup, required VoidCallback onContinue});
+
 class MIRDailyApp extends StatelessWidget {
   final AuthService authService;
   final ApiService apiService;
@@ -126,6 +129,9 @@ class MIRDailyApp extends StatelessWidget {
   /// `null` = la app de siempre ([MainNavigation]).
   final ArmazonBuilder? armazon;
 
+  /// `null` = la pantalla de carga de siempre ([LoadingScreen]).
+  final PantallaCargaBuilder? pantallaCarga;
+
   const MIRDailyApp({
     super.key,
     required this.authService,
@@ -134,6 +140,7 @@ class MIRDailyApp extends StatelessWidget {
     required this.resumenesApi,
     required this.resumenesIa,
     this.armazon,
+    this.pantallaCarga,
   });
 
   @override
@@ -245,7 +252,7 @@ class MIRDailyApp extends StatelessWidget {
         title: 'MIRDaily',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
-        home: StartupGate(armazon: armazon),
+        home: StartupGate(armazon: armazon, pantallaCarga: pantallaCarga),
         // La celebración se monta por ENCIMA del Navigator, no dentro de una
         // pantalla: una meta se puede cumplir en cualquier sitio y no debe
         // depender de quién esté arriba en ese momento. Que no interrumpa lo
@@ -321,10 +328,13 @@ class BuildTag extends StatelessWidget {
 /// o restaurar la sesión), no antes del login. Mientras se restaura la sesión
 /// se muestra un splash mínimo.
 class StartupGate extends StatefulWidget {
-  const StartupGate({super.key, this.armazon});
+  const StartupGate({super.key, this.armazon, this.pantallaCarga});
 
   /// `null` = la app de siempre ([MainNavigation]).
   final ArmazonBuilder? armazon;
+
+  /// `null` = la pantalla de carga de siempre ([LoadingScreen]).
+  final PantallaCargaBuilder? pantallaCarga;
 
   @override
   State<StartupGate> createState() => _StartupGateState();
@@ -391,7 +401,12 @@ class _StartupGateState extends State<StartupGate> {
           // verdad) y, al continuar, la app ya lista.
           AuthStatus.authenticated => _continued
               ? _OnboardingGate(warmup: _warmupFor(context), armazon: widget.armazon)
-              : LoadingScreen(
+              : widget.pantallaCarga?.call(
+                    context,
+                    warmup: _warmupFor(context),
+                    onContinue: () => setState(() => _continued = true),
+                  ) ??
+                  LoadingScreen(
                   warmup: _warmupFor(context),
                   // La intro NO se apaga aquí: si toca onboarding, sigue
                   // sonando durante él. Quien la apaga (y quien enciende la

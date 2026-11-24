@@ -12,7 +12,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:mirdaily_app/core/providers/auth_provider.dart';
+import 'package:mirdaily_app/core/providers/daily_provider.dart';
+import 'package:mirdaily_app/core/providers/settings_provider.dart';
+import 'package:mirdaily_app/core/services/api_service.dart';
+import 'package:mirdaily_app/core/services/app_warmup.dart';
+import 'package:mirdaily_app/core/services/auth_service.dart';
 import 'package:mirdaily_app/core/theme/app_theme.dart';
+import 'package:mirdaily_app/features/splash/intro_music.dart';
+import 'package:mirdaily_app/features/splash/loading_screen.dart';
+import 'package:mirdaily_app/variantes/d_seda/carga_seda.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mirdaily_app/features/electros/electros_hub_screen.dart';
 import 'package:mirdaily_app/variantes/c_hoy/tema_hoy.dart';
 import 'package:mirdaily_app/variantes/comun/destinos.dart';
@@ -144,4 +155,70 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
   }
+
+  testWidgets('captura de la pantalla de carga de la D', (tester) async {
+    // El reproductor de la música de entrada abre un canal de audio que en un test no existe: solo
+    // ese error de plugin ausente se deja pasar; cualquier otro sigue tumbando la prueba.
+    final original = FlutterError.onError;
+    FlutterError.onError = (d) {
+      if (d.exception is MissingPluginException) return;
+      original?.call(d);
+    };
+    addTearDown(() => FlutterError.onError = original);
+    SharedPreferences.setMockInitialValues({'settings.intro_music': false});
+    final ajustes = SettingsProvider();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    // Los plugins que en un test no existen: los enlaces (AuthProvider) y el audio (la música de entrada).
+    for (final canal in const [
+      'com.llfbandit.app_links/messages',
+      'com.llfbandit.app_links/events',
+      'xyz.luan/audioplayers',
+      'xyz.luan/audioplayers.global',
+      'xyz.luan/audioplayers.global/events',
+    ]) {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel(canal), (call) async => null);
+    }
+    // Sin sesión, la precarga falla sola (sin red); el suelo de tiempo marca el avance.
+    final auth = AuthService();
+    final api = ApiService(auth);
+    final warmup = AppWarmup(
+      auth: AuthProvider(authService: auth, apiService: api),
+      daily: DailyProvider(api),
+      minimumDuration: const Duration(milliseconds: 1600),
+      timeout: const Duration(milliseconds: 50),
+    );
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<SettingsProvider>.value(value: ajustes),
+        Provider<IntroMusic>(create: (ctx) => IntroMusic(ctx.read<SettingsProvider>()), dispose: (_, m) => m.dispose()),
+      ],
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: _temaComoEnElMovil(),
+        home: CargaSeda(warmup: warmup, onContinue: () {}),
+      ),
+    ));
+    // En el móvil el logo llega ya precargado (LoadingScreenImages.precache, antes de runApp): aquí también.
+    await tester.runAsync(
+      () => precacheImage(const AssetImage(LoadingScreenImages.logo), tester.element(find.byType(CargaSeda))),
+    );
+    await tester.pump();
+    // Las partículas y la frase salen al azar en cada arranque, así que estas dos fotos se generan
+    // con --update-goldens pero no se comparan: lo que se comprueba es que se pinta sin errores.
+    Future<void> fotoAlAzar(String nombre) async {
+      if (autoUpdateGoldenFiles) await _foto(tester, nombre);
+    }
+
+    await bombear(tester, 6);
+    expect(find.text('Todo listo'), findsNothing);
+    await fotoAlAzar('D_0_carga');
+    await bombear(tester, 16);
+    expect(find.text('Todo listo'), findsOneWidget);
+    await fotoAlAzar('D_0b_carga_lista');
+    await tester.pump(const Duration(seconds: 2));
+  });
 }

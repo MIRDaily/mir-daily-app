@@ -22,6 +22,7 @@ import 'core/build_info.dart';
 import 'core/config/app_config.dart';
 import 'core/responsive/orientation_lock.dart';
 import 'core/services/api_service.dart';
+import 'core/services/app_warmup.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/ia_service.dart';
 import 'core/services/notification_service.dart';
@@ -33,6 +34,7 @@ import 'features/versus/services/versus_links.dart';
 import 'main.dart';
 import 'variantes/comun/armazon_variantes.dart';
 import 'variantes/comun/variante.dart';
+import 'variantes/d_seda/carga_seda.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -79,8 +81,15 @@ void main() async {
       resumenesApi: resumenesApi,
       resumenesIa: resumenesIa,
       armazon: armazonVariantes,
+      pantallaCarga: pantallaCargaVariantes,
     ),
   ));
+}
+
+/// La pantalla de carga: la de la D tiene la suya; las demás, la de siempre.
+Widget pantallaCargaVariantes(BuildContext context, {required AppWarmup warmup, required VoidCallback onContinue}) {
+  if (context.read<VarianteActual>().valor == Variante.d) return CargaSeda(warmup: warmup, onContinue: onContinue);
+  return LoadingScreen(warmup: warmup, onContinue: onContinue);
 }
 
 /// El armazón de las variantes, para `MIRDailyApp(armazon: …)`.

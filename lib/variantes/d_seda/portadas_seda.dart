@@ -53,7 +53,7 @@ class PortadaStudioSeda extends StatelessWidget {
       listo: true,
       child: PaginaSeda(
         titulo: 'Studio',
-        subtitulo: 'Elige qué estudiar, a tu ritmo.',
+        subtitulo: 'Elige qué estudiar.',
         hijos: [
           const TutorialAncla(nombre: anclaStudioSimulacro, child: _ParaTi()),
           const _ProgresoMes(),
@@ -118,7 +118,11 @@ class _ParaTi extends StatelessWidget {
             const Text('Simulacro a tu medida',
                 style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.6)),
             const SizedBox(height: 6),
-            Text(descripcionAMedida(punto), style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 13.5, height: 1.4)),
+            Text(
+              punto == null ? 'Se monta con tus fallos.' : '30 preguntas de ${punto.tema}.',
+              maxLines: 2,
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.92), fontSize: 14, height: 1.35),
+            ),
             const SizedBox(height: 16),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -238,8 +242,8 @@ class _ProgresoMesState extends State<_ProgresoMes> {
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        const Text('Preguntas este mes', style: TextStyle(color: kTintaSeda, fontSize: 14, fontWeight: FontWeight.w500)),
-                        Text(t.detalle, maxLines: 2, style: const TextStyle(color: kGrisSeda, fontSize: 12)),
+                        const Text('Este mes', style: TextStyle(color: kTintaSeda, fontSize: 14, fontWeight: FontWeight.w500)),
+                        Text('${numeroEs(p.anio)} en el último año', maxLines: 1, style: const TextStyle(color: kGrisSeda, fontSize: 12)),
                       ]),
                     ),
                     if (t.insignia != null)
@@ -271,6 +275,19 @@ class _AvisoResumenes extends StatefulWidget {
   State<_AvisoResumenes> createState() => _AvisoResumenesState();
 }
 
+/// El aviso, corto: «4 párrafos por repasar» y «3 de repaso · 1 nuevo». Null si no hay nada.
+({String titulo, String detalle})? _avisoCorto(PrevisionResumenes p) {
+  if (p.pendientes <= 0) return null;
+  final partes = [
+    if (p.repasoAhora > 0) '${numeroEs(p.repasoAhora)} de repaso',
+    if (p.nuevos > 0) p.nuevos == 1 ? '1 nuevo' : '${numeroEs(p.nuevos)} nuevos',
+  ];
+  return (
+    titulo: '${numeroEs(p.pendientes)} ${p.pendientes == 1 ? 'párrafo' : 'párrafos'} por repasar',
+    detalle: partes.join(' · '),
+  );
+}
+
 class _AvisoResumenesState extends State<_AvisoResumenes> {
   ({String titulo, String detalle})? _aviso;
 
@@ -280,7 +297,7 @@ class _AvisoResumenesState extends State<_AvisoResumenes> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       try {
         final p = await context.read<ResumenesApi>().cargarPrevision();
-        if (mounted) setState(() => _aviso = textoAviso(p));
+        if (mounted) setState(() => _aviso = _avisoCorto(p));
       } catch (_) {}
     });
   }
@@ -309,7 +326,7 @@ class _AvisoResumenesState extends State<_AvisoResumenes> {
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(a.titulo, style: const TextStyle(color: kTintaSeda, fontSize: 14.5, fontWeight: FontWeight.w600)),
                           const SizedBox(height: 1),
-                          Text(a.detalle, style: const TextStyle(color: kGrisSeda, fontSize: 12.5)),
+                          if (a.detalle.isNotEmpty) Text(a.detalle, maxLines: 1, style: const TextStyle(color: kGrisSeda, fontSize: 12.5)),
                         ]),
                       ),
                       const Icon(Icons.chevron_right_rounded, color: kGrisClaroSeda),
@@ -374,6 +391,18 @@ Widget _arteDe(String id, double lado) => switch (id) {
       _ => ArteMinijuegos(size: lado),
     };
 
+/// Lo que es cada herramienta, al grano (cabe entero en la tarjeta, sin «…»).
+String _breve(String id) => switch (id) {
+      'mazos' => 'Repasa tus preguntas guardadas',
+      'flashcards' => 'Tus tarjetas de memoria',
+      'simulacros' => 'Exámenes a tu medida',
+      'electros' => 'Aprende a leer el ECG',
+      'mapas' => 'Tus esquemas, editables',
+      'resumenes' => 'Párrafos con huecos',
+      'biblioteca' => 'Tu material por temas',
+      _ => 'GramSwipe y MedGuess',
+    };
+
 /// La cara de una herramienta: superficie blanca, su ilustración animada, título y una línea. Es la
 /// tarjeta y también lo que crece y se funde al abrirla.
 class _CaraHerramienta extends StatelessWidget {
@@ -395,10 +424,7 @@ class _CaraHerramienta extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: kTintaSeda, fontSize: 15.5, fontWeight: FontWeight.w600, letterSpacing: -0.2)),
             const SizedBox(height: 3),
-            Text(h.subtitulo,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: kGrisSeda, fontSize: 11.5, height: 1.3)),
+            Text(_breve(h.id), maxLines: 2, style: const TextStyle(color: kGrisSeda, fontSize: 12, height: 1.3)),
           ]),
         ),
       );
@@ -552,14 +578,14 @@ class _PortadaVersusSedaState extends State<PortadaVersusSeda> with SingleTicker
 
     return PaginaSeda(
       titulo: 'Versus',
-      subtitulo: 'Las mismas preguntas y el mismo reloj para todos.',
+      subtitulo: 'Mismas preguntas, mismo reloj.',
       hijos: [
         SuperficieSeda(
           padding: const EdgeInsets.all(20),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const Text('Abre una sala', style: TextStyle(color: kTintaSeda, fontSize: 19, fontWeight: FontWeight.w600)),
             const SizedBox(height: 4),
-            const Text('Te damos un código para que entren los demás.', style: TextStyle(color: kGrisSeda, fontSize: 13.5)),
+            const Text('Y comparte el código.', style: TextStyle(color: kGrisSeda, fontSize: 13.5)),
             const SizedBox(height: 16),
             BotonSeda(
               key: const ValueKey('versus.crear'),
@@ -574,9 +600,9 @@ class _PortadaVersusSedaState extends State<PortadaVersusSeda> with SingleTicker
         SuperficieSeda(
           padding: const EdgeInsets.all(20),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const Text('O únete con un código', style: TextStyle(color: kTintaSeda, fontSize: 19, fontWeight: FontWeight.w600)),
+            const Text('Únete con un código', style: TextStyle(color: kTintaSeda, fontSize: 19, fontWeight: FontWeight.w600)),
             const SizedBox(height: 4),
-            const Text('Entras solo al escribir el sexto carácter.', style: TextStyle(color: kGrisSeda, fontSize: 13.5)),
+            const Text('Entras al escribir el sexto.', style: TextStyle(color: kGrisSeda, fontSize: 13.5)),
             const SizedBox(height: 16),
             AnimatedBuilder(
               animation: _temblor,
@@ -629,9 +655,9 @@ class _PortadaVersusSedaState extends State<PortadaVersusSeda> with SingleTicker
         ),
         const RotuloSeda('Así se juega'),
         for (final (i, t) in const [
-          'Uno abre la sala; los demás entran con el código o el QR.',
-          'Todos ven la misma pregunta con el mismo reloj.',
-          'Gana quien acierta más y antes. No cuenta para tus estadísticas.',
+          'Uno abre la sala; el resto entra con el código.',
+          'Todos responden lo mismo a la vez.',
+          'Gana quien acierta más y antes. No suma a tus estadísticas.',
         ].indexed)
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
@@ -843,6 +869,27 @@ class PortadaPerfilSeda extends StatelessWidget {
       );
 }
 
+/// Los ajustes, con su nombre corto.
+String _tituloAjuste(EntradaAjuste e) => switch (e.id) {
+      'rehacer' => 'Rehacer el perfil',
+      'musica_carga' => 'Música al abrir',
+      'simular' => 'Simular metas',
+      _ => e.titulo,
+    };
+
+/// Y su detalle, solo cuando aporta algo (un estado o lo que hay dentro), en pocas palabras.
+String? _detalleAjuste(EntradaAjuste e) => switch (e.id) {
+      'datos' => 'Nombre, bio y estudios',
+      'rehacer' => 'Repite el alta',
+      'creditos' => 'Saldo y movimientos',
+      'notificaciones' => 'Recordatorio del daily',
+      'privacidad' => 'Datos y borrar cuenta',
+      'tutoriales' => (e.interruptor ?? false) ? 'Activados' : 'Apagados',
+      'musica' || 'musica_carga' => (e.interruptor ?? false) ? 'Activada' : 'Apagada',
+      'navegacion' || 'novedades' || 'sobre' => e.subtitulo,
+      _ => null,
+    };
+
 class _PerfilSeda extends StatelessWidget {
   const _PerfilSeda();
 
@@ -924,7 +971,6 @@ class _PerfilSeda extends StatelessWidget {
             icono: Icons.badge_outlined,
             color: const Color(0xFF7D8A96),
             titulo: 'Tu carné',
-            detalle: 'Tu tarjeta de estudiante MIR',
             onTap: () => _hoja(context, vivo, CarneUsuario(vivo: vivo)),
           ),
           FilaSeda(
@@ -932,7 +978,7 @@ class _PerfilSeda extends StatelessWidget {
             icono: Icons.trending_up_rounded,
             color: const Color(0xFF5E9AA8),
             titulo: 'Tu progreso',
-            detalle: progreso == null ? 'Nivel, racha y desafíos' : 'Nivel ${progreso.level} · ${progreso.xpIntoLevel}/${progreso.xpForNext} XP',
+            detalle: progreso == null ? 'Nivel y desafíos' : 'Nivel ${progreso.level} · ${progreso.xpIntoLevel}/${progreso.xpForNext} XP',
             onTap: () => _hoja(context, vivo, const SingleChildScrollView(child: ProgressSection())),
           ),
           Builder(
@@ -954,8 +1000,8 @@ class _PerfilSeda extends StatelessWidget {
                 key: ValueKey('ajuste.${e.id}'),
                 icono: e.icono,
                 color: e.color,
-                titulo: e.titulo,
-                detalle: e.subtitulo,
+                titulo: _tituloAjuste(e),
+                detalle: _detalleAjuste(e),
                 interruptor: e.interruptor,
                 alCambiar: e.alCambiar,
                 globo: e.globo,
