@@ -17,6 +17,7 @@ import '../comun/secciones.dart';
 import '../comun/selector_variantes.dart';
 import 'isla_seda.dart';
 import 'portadas_seda.dart';
+import 'ruta_seda.dart';
 import 'tema_seda.dart';
 
 /// Variante D · Seda.
@@ -161,32 +162,32 @@ class _ArmazonSedaState extends State<ArmazonSeda> {
     switch (_orden[i]) {
       case Seccion.studio:
         return [
-          AtajoSeda(id: 'amedida', titulo: 'Simulacro a tu medida', icono: Icons.auto_awesome_rounded, accion: () => abrirSimulacroAMedida(context)),
+          AtajoSeda(id: 'amedida', titulo: 'Simulacro a tu medida', icono: Icons.auto_awesome_rounded, accion: (_) => abrirSimulacroAMedida(context)),
           for (final h in herramientasStudio)
-            AtajoSeda(id: h.id, titulo: h.titulo, icono: h.icono, accion: () => abrirHerramienta(context, h)),
+            AtajoSeda(id: h.id, titulo: h.titulo, icono: h.icono, accion: (r) => abrirEnSeda(context, h.pantalla(), desde: r, radio: 14)),
         ];
       case Seccion.versus:
         final versus = context.read<AccionesVersus>();
         return [
-          AtajoSeda(id: 'crear_sala', titulo: 'Crear sala', icono: Icons.add_rounded, accion: () => versus.crear(nav)),
-          AtajoSeda(id: 'unirse', titulo: 'Unirse con código', icono: Icons.pin_outlined, accion: () => _ir(_orden.indexOf(Seccion.versus))),
-          AtajoSeda(id: 'escanear', titulo: 'Escanear QR', icono: Icons.qr_code_scanner_rounded, accion: () => versus.escanear(nav)),
+          AtajoSeda(id: 'crear_sala', titulo: 'Crear sala', icono: Icons.add_rounded, accion: (_) => versus.crear(nav)),
+          AtajoSeda(id: 'unirse', titulo: 'Unirse con código', icono: Icons.pin_outlined, accion: (_) => _ir(_orden.indexOf(Seccion.versus))),
+          AtajoSeda(id: 'escanear', titulo: 'Escanear QR', icono: Icons.qr_code_scanner_rounded, accion: (_) => versus.escanear(nav)),
         ];
       case Seccion.daily:
         final hecho = context.read<DailyProvider>().status == DailyStatus.completed;
         return [
           if (hecho)
-            AtajoSeda(id: 'resultados', titulo: 'Resultados de hoy', icono: Icons.fact_check_outlined, accion: () => abrirPantalla(context, const ResultsScreen())),
-          AtajoSeda(id: 'medguess', titulo: 'MedGuess de hoy', icono: Icons.spellcheck_rounded, accion: () => abrirPantalla(context, const MedGuessScreen())),
+            AtajoSeda(id: 'resultados', titulo: 'Resultados de hoy', icono: Icons.fact_check_outlined, accion: (r) => abrirEnSeda(context, const ResultsScreen(), desde: r, radio: 14)),
+          AtajoSeda(id: 'medguess', titulo: 'MedGuess de hoy', icono: Icons.spellcheck_rounded, accion: (r) => abrirEnSeda(context, const MedGuessScreen(), desde: r, radio: 14)),
         ];
       case Seccion.panel:
         return const [];
       case Seccion.perfil:
         return [
-          AtajoSeda(id: 'inbox', titulo: 'Inbox', icono: Icons.inbox_outlined, accion: () => abrirPantalla(context, const AvisosScreen())),
-          AtajoSeda(id: 'notificaciones', titulo: 'Notificaciones', icono: Icons.notifications_none_rounded, accion: () => abrirNotificaciones(context)),
-          AtajoSeda(id: 'creditos', titulo: 'Créditos de IA', icono: Icons.bolt_outlined, accion: () => abrirPantalla(context, const CreditosScreen())),
-          AtajoSeda(id: 'navegacion', titulo: 'Navegación', icono: Icons.dashboard_customize_outlined, accion: () => abrirSelectorVariantes(context)),
+          AtajoSeda(id: 'inbox', titulo: 'Inbox', icono: Icons.inbox_outlined, accion: (r) => abrirEnSeda(context, const AvisosScreen(), desde: r, radio: 14)),
+          AtajoSeda(id: 'notificaciones', titulo: 'Notificaciones', icono: Icons.notifications_none_rounded, accion: (_) => abrirNotificaciones(context)),
+          AtajoSeda(id: 'creditos', titulo: 'Créditos de IA', icono: Icons.bolt_outlined, accion: (r) => abrirEnSeda(context, const CreditosScreen(), desde: r, radio: 14)),
+          AtajoSeda(id: 'navegacion', titulo: 'Navegación', icono: Icons.dashboard_customize_outlined, accion: (_) => abrirSelectorVariantes(context)),
         ];
     }
   }
@@ -240,9 +241,28 @@ class _ArmazonSedaState extends State<ArmazonSeda> {
         ),
     ];
 
+    // Mientras una herramienta se abre encima (ver RutaSeda), la portada entera —páginas e isla—
+    // retrocede: se encoge, redondea sus esquinas y deja ver un fondo casi negro.
+    return ColoredBox(
+      color: const Color(0xFF0E0E0E),
+      child: ValueListenableBuilder<double>(
+        valueListenable: profundidadSeda,
+        child: _contenido(size, tema, paginas),
+        builder: (context, p, contenido) => Transform.scale(
+          scale: 1 - 0.075 * p,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(34 * p),
+            clipBehavior: p > 0.001 ? Clip.antiAlias : Clip.none,
+            child: contenido,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _contenido(Size size, ThemeData tema, List<Widget> paginas) {
     // La zona del sobre: mientras se abre, un arrastre que nazca ahí es del sobre, no de las páginas.
     final zona = Rect.fromCenter(center: Offset(size.width / 2, size.height / 2 - 30), width: 300, height: 400);
-
     return ColoredBox(
       color: kFondoSeda,
       child: Stack(children: [

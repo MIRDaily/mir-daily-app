@@ -21,7 +21,9 @@ import 'package:mirdaily_app/variantes/b_orbita/armazon_orbita.dart';
 import 'package:mirdaily_app/variantes/c_hoy/armazon_hoy.dart';
 import 'package:mirdaily_app/variantes/comun/secciones.dart';
 import 'package:mirdaily_app/variantes/comun/variante.dart';
+import 'package:mirdaily_app/features/electros/electros_hub_screen.dart';
 import 'package:mirdaily_app/variantes/d_seda/armazon_seda.dart';
+import 'package:mirdaily_app/variantes/d_seda/ruta_seda.dart';
 
 import 'arnes.dart';
 import 'caminos.dart';
@@ -330,6 +332,25 @@ void main() {
     await tester.drag(listaDe(Variante.d, Seccion.studio), const Offset(0, 200));
     await bombear(tester, 10);
     expect(ancho(), closeTo(abierta, 1), reason: 'vuelve al subir');
+  });
+
+  testWidgets('D: abrir una herramienta aparta y desenfoca Studio, y al cerrar todo vuelve', (tester) async {
+    await montarVariantes(tester, variante: Variante.d);
+    await irA(tester, Variante.d, Seccion.studio);
+    await bajarHasta(tester, clave('d.her.electros'), lista: listaDe(Variante.d, Seccion.studio));
+    await tester.tap(clave('d.her.electros'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(profundidadSeda.value, greaterThan(0.2), reason: 'Studio retrocede mientras se abre');
+    expect(find.byType(BackdropFilter), findsWidgets, reason: 'lo de detrás se desenfoca');
+    await bombear(tester, 10);
+    expect(profundidadSeda.value, closeTo(1, 0.01));
+    expect(find.byType(ElectrosHubScreen), findsOneWidget);
+    await cerrarArriba(tester);
+    await bombear(tester, 6);
+    expect(find.byType(ElectrosHubScreen), findsNothing);
+    expect(profundidadSeda.value, 0, reason: 'Studio vuelve a su sitio');
+    expect(portada(Variante.d, Seccion.studio), findsOneWidget);
   });
 
   testWidgets('la pregunta de los recordatorios sale el primer arranque, una sola vez', (tester) async {

@@ -33,7 +33,9 @@ class AtajoSeda {
   final String id;
   final String titulo;
   final IconData icono;
-  final VoidCallback accion;
+
+  /// Recibe el rectángulo de su fila en el menú: lo que abra puede crecer desde ahí.
+  final void Function(Rect? desde) accion;
 }
 
 /// La isla de la variante D: una barra flotante de cristal claro con una lente que viaja como un
@@ -106,6 +108,7 @@ class _IslaSedaState extends State<IslaSeda> with TickerProviderStateMixin {
   late final AnimationController _menuCtrl = AnimationController.unbounded(vsync: this, value: 0);
   int? _atajoSobre;
   List<AtajoSeda> _atajosAbiertos = const [];
+  Rect? _rectMenuVisible;
 
   static const SpringDescription _muelleSuave = SpringDescription(mass: 1, stiffness: 320, damping: 26);
   static const SpringDescription _muelleVivo = SpringDescription(mass: 1, stiffness: 520, damping: 24);
@@ -291,9 +294,13 @@ class _IslaSedaState extends State<IslaSeda> with TickerProviderStateMixin {
 
   void _ejecuta(AtajoSeda a) {
     HapticFeedback.selectionClick();
+    final k = _atajosAbiertos.indexOf(a);
+    final menu = _rectMenuVisible;
+    final fila = (menu == null || k < 0) ? null : Rect.fromLTWH(menu.left + 6, menu.top + 6 + k * _altoAtajo, menu.width - 12, _altoAtajo);
     _cierraAtajos();
-    // Tras cerrar: lo que abra (una herramienta, una hoja) se abre sobre la app, no sobre el menú.
-    WidgetsBinding.instance.addPostFrameCallback((_) => a.accion());
+    // Tras cerrar: lo que abra (una herramienta, una hoja) se abre sobre la app, no sobre el menú, y
+    // crece desde la fila que se ha elegido.
+    WidgetsBinding.instance.addPostFrameCallback((_) => a.accion(fila));
   }
 
   static const double _altoAtajo = 50;
@@ -345,6 +352,7 @@ class _IslaSedaState extends State<IslaSeda> with TickerProviderStateMixin {
             if (t <= 0.001 && widget.menu.value == null) return const SizedBox.shrink();
             final i = widget.menu.value ?? 0;
             final rect = _rectMenu(pantalla, barra, i, _atajosAbiertos.length);
+            _rectMenuVisible = rect;
             final cx = barra.left + (i + 0.5) * barra.width / widget.items.length;
             return Stack(children: [
               Positioned.fill(

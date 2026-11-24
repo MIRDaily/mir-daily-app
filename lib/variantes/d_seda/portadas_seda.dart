@@ -27,6 +27,7 @@ import '../comun/ajustes.dart';
 import '../comun/destinos.dart';
 import '../comun/escaparate_premium.dart';
 import 'artes_seda.dart';
+import 'ruta_seda.dart';
 import 'tema_seda.dart';
 
 // Las portadas de la variante D. El interior de cada herramienta es el de siempre; esto son las
@@ -298,7 +299,7 @@ class _AvisoResumenesState extends State<_AvisoResumenes> {
               child: Builder(
                 builder: (ctx) => Pulsable(
                   key: const ValueKey('d.aviso.resumenes'),
-                  onTap: () => abrirPantalla(ctx, const ResumenesScreen(), desde: rectDe(ctx)),
+                  onTap: () => abrirEnSeda(ctx, const ResumenesScreen(), desde: rectDe(ctx), radio: 24),
                   child: SuperficieSeda(
                     padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
                     child: Row(children: [
@@ -373,8 +374,37 @@ Widget _arteDe(String id, double lado) => switch (id) {
       _ => ArteMinijuegos(size: lado),
     };
 
-/// Una herramienta: superficie blanca, su ilustración animada, título y una línea. Al tocarla, la
-/// herramienta crece desde ella.
+/// La cara de una herramienta: superficie blanca, su ilustración animada, título y una línea. Es la
+/// tarjeta y también lo que crece y se funde al abrirla.
+class _CaraHerramienta extends StatelessWidget {
+  const _CaraHerramienta(this.h);
+
+  final Herramienta h;
+
+  @override
+  Widget build(BuildContext context) => SuperficieSeda(
+        radio: 22,
+        padding: const EdgeInsets.fromLTRB(16, 16, 14, 14),
+        child: SizedBox(
+          height: 124,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(width: 52, height: 52, child: _arteDe(h.id, 52)),
+            const Spacer(),
+            Text(h.titulo,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: kTintaSeda, fontSize: 15.5, fontWeight: FontWeight.w600, letterSpacing: -0.2)),
+            const SizedBox(height: 3),
+            Text(h.subtitulo,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: kGrisSeda, fontSize: 11.5, height: 1.3)),
+          ]),
+        ),
+      );
+}
+
+/// Una herramienta. Al tocarla se levanta y crece hasta ser la herramienta (ver [RutaSeda]).
 class _Herramienta extends StatelessWidget {
   const _Herramienta(this.h);
 
@@ -385,30 +415,33 @@ class _Herramienta extends StatelessWidget {
     return Builder(builder: (ctx) {
       return Pulsable(
         key: ValueKey('d.her.${h.id}'),
-        onTap: () => abrirHerramienta(ctx, h, desde: rectDe(ctx)),
-        child: SuperficieSeda(
-          radio: 22,
-          padding: const EdgeInsets.fromLTRB(16, 16, 14, 14),
-          child: SizedBox(
-            height: 124,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SizedBox(width: 52, height: 52, child: _arteDe(h.id, 52)),
-              const Spacer(),
-              Text(h.titulo,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: kTintaSeda, fontSize: 15.5, fontWeight: FontWeight.w600, letterSpacing: -0.2)),
-              const SizedBox(height: 3),
-              Text(h.subtitulo,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: kGrisSeda, fontSize: 11.5, height: 1.3)),
-            ]),
-          ),
-        ),
+        onTap: () => abrirEnSeda(ctx, h.pantalla(), desde: rectDe(ctx), vistaPrevia: _CaraHerramienta(h)),
+        child: _CaraHerramienta(h),
       );
     });
   }
+}
+
+class _CaraJuego extends StatelessWidget {
+  const _CaraJuego(this.h);
+
+  final Herramienta h;
+
+  @override
+  Widget build(BuildContext context) => SuperficieSeda(
+        radio: 20,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        child: Row(children: [
+          Icon(h.icono, size: 20, color: Color.lerp(h.color, kTintaSeda, 0.45)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(h.titulo,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: kTintaSeda, fontWeight: FontWeight.w600, fontSize: 14.5)),
+          ),
+        ]),
+      );
 }
 
 class _JuegoRapido extends StatelessWidget {
@@ -422,21 +455,8 @@ class _JuegoRapido extends StatelessWidget {
     return Builder(builder: (ctx) {
       return Pulsable(
         key: ValueKey('d.her.${h.id}'),
-        onTap: () => abrirHerramienta(ctx, h, desde: rectDe(ctx)),
-        child: SuperficieSeda(
-          radio: 20,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-          child: Row(children: [
-            Icon(h.icono, size: 20, color: Color.lerp(h.color, kTintaSeda, 0.45)),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(h.titulo,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: kTintaSeda, fontWeight: FontWeight.w600, fontSize: 14.5)),
-            ),
-          ]),
-        ),
+        onTap: () => abrirEnSeda(ctx, h.pantalla(), desde: rectDe(ctx), vistaPrevia: _CaraJuego(h), radio: 20),
+        child: _CaraJuego(h),
       );
     });
   }
@@ -922,7 +942,7 @@ class _PerfilSeda extends StatelessWidget {
               color: const Color(0xFFC9A227),
               titulo: 'Hazte PRO',
               detalle: 'Próximamente',
-              onTap: () => abrirPantalla(ctx, const EscaparatePremium(), desde: rectDe(ctx)),
+              onTap: () => abrirEnSeda(ctx, const EscaparatePremium(), desde: rectDe(ctx), radio: 0),
             ),
           ),
         ]),
