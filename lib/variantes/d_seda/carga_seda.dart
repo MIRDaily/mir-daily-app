@@ -181,7 +181,16 @@ class _CargaSedaState extends State<CargaSeda> with TickerProviderStateMixin {
                                 child: Text(
                                   _preparado ? 'Todo listo' : _frases[_frase],
                                   key: ValueKey(_preparado ? -1 : _frase),
-                                  style: const TextStyle(color: kGrisSeda, fontSize: 14, fontWeight: FontWeight.w500),
+                                  // Un halo del color del papel: se lee aunque pase una célula por detrás.
+                                  style: const TextStyle(
+                                    color: kGrisSeda,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w500,
+                                    shadows: [
+                                      Shadow(color: kFondoSeda, blurRadius: 10),
+                                      Shadow(color: kFondoSeda, blurRadius: 4),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
