@@ -13,6 +13,7 @@ import '../../core/providers/settings_provider.dart';
 import '../../core/responsive/adaptive_modal.dart';
 import '../../core/services/api_service.dart';
 import '../../core/theme/levels.dart';
+import '../../features/biblioteca/widgets/studio_card_art.dart';
 import '../../features/premium/widgets/panel_section.dart';
 import '../../features/profile/widgets/progress_section.dart';
 import '../../features/progress/widgets/anillo_nivel.dart';
@@ -25,6 +26,7 @@ import '../comun/acciones_versus.dart';
 import '../comun/ajustes.dart';
 import '../comun/destinos.dart';
 import '../comun/escaparate_premium.dart';
+import 'artes_seda.dart';
 import 'tema_seda.dart';
 
 // Las portadas de la variante D. El interior de cada herramienta es el de siempre; esto son las
@@ -106,19 +108,8 @@ class _ParaTi extends StatelessWidget {
           boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.18), blurRadius: 26, offset: const Offset(0, 12))],
         ),
         child: Stack(clipBehavior: Clip.none, children: [
-          // Un halo del acento, muy suave, en la esquina.
-          Positioned(
-            right: -60,
-            top: -70,
-            child: Container(
-              width: 200,
-              height: 200,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(colors: [kAcentoSeda.withValues(alpha: 0.35), kAcentoSeda.withValues(alpha: 0)]),
-              ),
-            ),
-          ),
+          // Un halo del acento en la esquina, que respira despacio.
+          const Positioned(right: -60, top: -70, child: _Halo()),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(punto != null ? 'PARA TI' : 'SIMULACRO',
                 style: const TextStyle(color: kAcentoSeda, fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: 1.6)),
@@ -142,6 +133,58 @@ class _ParaTi extends StatelessWidget {
       ),
     );
   }
+}
+
+class _Halo extends StatefulWidget {
+  const _Halo();
+
+  @override
+  State<_Halo> createState() => _HaloState();
+}
+
+class _HaloState extends State<_Halo> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 5200));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _c.stop();
+    } else if (!_c.isAnimating) {
+      _c.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _c,
+        builder: (context, _) {
+          final v = Curves.easeInOutSine.transform(_c.value);
+          return Transform.translate(
+            offset: Offset(-14 * v, 10 * v),
+            child: Transform.scale(
+              scale: 0.9 + 0.25 * v,
+              child: Container(
+                width: 200,
+                height: 200,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(colors: [
+                    kAcentoSeda.withValues(alpha: 0.26 + 0.16 * v),
+                    kAcentoSeda.withValues(alpha: 0),
+                  ]),
+                ),
+              ),
+            ),
+          );
+        },
+      );
 }
 
 class _ProgresoMes extends StatefulWidget {
@@ -316,8 +359,22 @@ class _LatidoState extends State<_Latido> with SingleTickerProviderStateMixin {
       );
 }
 
-/// Una herramienta: superficie blanca, icono en su cuadrado tenue, título y una línea. Al tocarla,
-/// la herramienta crece desde ella.
+/// La ilustración animada de cada herramienta: las cuatro del Studio de siempre (los mazos que
+/// rotan, la flashcard que se voltea, el abanico del examen y el monitor del ECG) y las cuatro nuevas
+/// de la misma familia (`artes_seda.dart`).
+Widget _arteDe(String id, double lado) => switch (id) {
+      'mazos' => DeckCardArt(size: lado),
+      'flashcards' => FlashcardFlipArt(size: lado),
+      'simulacros' => ExamSheetArt(size: lado),
+      'electros' => EcgMonitorArt(size: lado),
+      'mapas' => ArteMapas(size: lado),
+      'resumenes' => ArteResumenes(size: lado),
+      'biblioteca' => ArteBiblioteca(size: lado),
+      _ => ArteMinijuegos(size: lado),
+    };
+
+/// Una herramienta: superficie blanca, su ilustración animada, título y una línea. Al tocarla, la
+/// herramienta crece desde ella.
 class _Herramienta extends StatelessWidget {
   const _Herramienta(this.h);
 
@@ -333,14 +390,9 @@ class _Herramienta extends StatelessWidget {
           radio: 22,
           padding: const EdgeInsets.fromLTRB(16, 16, 14, 14),
           child: SizedBox(
-            height: 112,
+            height: 124,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(color: h.color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(12)),
-                child: Icon(h.icono, size: 21, color: Color.lerp(h.color, kTintaSeda, 0.45)),
-              ),
+              SizedBox(width: 52, height: 52, child: _arteDe(h.id, 52)),
               const Spacer(),
               Text(h.titulo,
                   maxLines: 1,

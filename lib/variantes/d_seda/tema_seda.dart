@@ -22,19 +22,27 @@ const Color kAcentoSeda = Color(0xFFE48F7E);
 const Cubic kCurvaSeda = Cubic(0.2, 0.9, 0.2, 1);
 
 ThemeData temaSeda(ThemeData base) => base.copyWith(
-      scaffoldBackgroundColor: kFondoSeda,
-      colorScheme: base.colorScheme.copyWith(primary: kTintaSeda, secondary: kAcentoSeda, surface: kSuperficieSeda),
-      textTheme: base.textTheme.apply(bodyColor: kTintaSeda, displayColor: kTintaSeda, fontFamily: 'Lexend'),
-      progressIndicatorTheme: const ProgressIndicatorThemeData(color: kTintaSeda),
-      splashFactory: NoSplash.splashFactory,
-      highlightColor: Colors.transparent,
-    );
+  scaffoldBackgroundColor: kFondoSeda,
+  colorScheme: base.colorScheme.copyWith(primary: kTintaSeda, secondary: kAcentoSeda, surface: kSuperficieSeda),
+  textTheme: base.textTheme.apply(bodyColor: kTintaSeda, displayColor: kTintaSeda, fontFamily: 'Lexend'),
+  progressIndicatorTheme: const ProgressIndicatorThemeData(color: kTintaSeda),
+  splashFactory: NoSplash.splashFactory,
+  highlightColor: Colors.transparent,
+);
 
 /// Sombra suave de superficie (nada de sombras duras: en la D la profundidad es luz, no tinta).
 List<BoxShadow> sombraSeda([double fuerza = 1]) => [
-      BoxShadow(color: Colors.black.withValues(alpha: 0.05 * fuerza), blurRadius: 18, offset: const Offset(0, 6)),
-      BoxShadow(color: Colors.black.withValues(alpha: 0.03 * fuerza), blurRadius: 3, offset: const Offset(0, 1)),
-    ];
+  BoxShadow(
+    color: Colors.black.withValues(alpha: 0.05 * fuerza),
+    blurRadius: 18,
+    offset: const Offset(0, 6),
+  ),
+  BoxShadow(
+    color: Colors.black.withValues(alpha: 0.03 * fuerza),
+    blurRadius: 3,
+    offset: const Offset(0, 1),
+  ),
+];
 
 /// Lo que se pulsa se hunde (rápido) y vuelve con un muelle que se pasa un pelo: así el dedo nota
 /// que ha tocado algo físico. Con una vibración suave al soltar.
@@ -158,71 +166,127 @@ class _PaginaSedaState extends State<PaginaSeda> {
         Padding(
           // A la derecha queda sitio para la pastilla A·B·C·D (la cabecera propia va centrada y no lo necesita).
           padding: EdgeInsets.only(right: widget.cabecera == null ? 70 : 0, bottom: 22),
-          child: widget.cabecera ??
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(widget.titulo,
-                    style: const TextStyle(
-                        color: kTintaSeda, fontSize: 36, fontWeight: FontWeight.w600, letterSpacing: -1.4, height: 1.05)),
-                if (widget.subtitulo != null) ...[
-                  const SizedBox(height: 6),
-                  Text(widget.subtitulo!, style: const TextStyle(color: kGrisSeda, fontSize: 15, height: 1.35)),
-                ],
-              ]),
+          child: _EntradaTitulo(
+            child:
+                widget.cabecera ??
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.titulo,
+                      style: const TextStyle(
+                        color: kTintaSeda,
+                        fontSize: 36,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -1.4,
+                        height: 1.05,
+                      ),
+                    ),
+                    if (widget.subtitulo != null) ...[
+                      const SizedBox(height: 6),
+                      Text(widget.subtitulo!, style: const TextStyle(color: kGrisSeda, fontSize: 15, height: 1.35)),
+                    ],
+                  ],
+                ),
+          ),
         ),
         ...widget.hijos,
       ],
     );
     return ColoredBox(
       color: kFondoSeda,
-      child: Stack(children: [
-        NotificationListener<ScrollNotification>(
-          onNotification: _alScroll,
-          child: widget.recargar == null
-              ? lista
-              : RefreshIndicator(
-                  color: kTintaSeda,
-                  backgroundColor: kSuperficieSeda,
-                  displacement: pad.top + 40,
-                  onRefresh: widget.recargar!,
-                  child: lista,
-                ),
-        ),
-        // La barra compacta: aparece al pasar el título.
-        Positioned(
-          left: 0,
-          right: 0,
-          top: 0,
-          child: ValueListenableBuilder<double>(
-            valueListenable: _compacta,
-            builder: (context, v, _) {
-              if (v <= 0) return const SizedBox.shrink();
-              return IgnorePointer(
-                child: Opacity(
-                  opacity: v,
-                  child: ClipRect(
-                    child: BackdropFilter(
-                      filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                      child: Container(
-                        padding: EdgeInsets.only(top: pad.top + 12, bottom: 12),
-                        decoration: BoxDecoration(
-                          color: kFondoSeda.withValues(alpha: 0.82),
-                          border: Border(bottom: BorderSide(color: Colors.black.withValues(alpha: 0.06 * v))),
-                        ),
-                        alignment: Alignment.center,
-                        child: Transform.translate(
-                          offset: Offset(0, 6 * (1 - v)),
-                          child: Text(widget.titulo,
-                              style: const TextStyle(color: kTintaSeda, fontSize: 16, fontWeight: FontWeight.w600)),
+      child: Stack(
+        children: [
+          NotificationListener<ScrollNotification>(
+            onNotification: _alScroll,
+            child: widget.recargar == null
+                ? lista
+                : RefreshIndicator(
+                    color: kTintaSeda,
+                    backgroundColor: kSuperficieSeda,
+                    displacement: pad.top + 40,
+                    onRefresh: widget.recargar!,
+                    child: lista,
+                  ),
+          ),
+          // La barra compacta: aparece al pasar el título.
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            child: ValueListenableBuilder<double>(
+              valueListenable: _compacta,
+              builder: (context, v, _) {
+                if (v <= 0) return const SizedBox.shrink();
+                return IgnorePointer(
+                  child: Opacity(
+                    opacity: v,
+                    child: ClipRect(
+                      child: BackdropFilter(
+                        filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                        child: Container(
+                          padding: EdgeInsets.only(top: pad.top + 12, bottom: 12),
+                          decoration: BoxDecoration(
+                            color: kFondoSeda.withValues(alpha: 0.82),
+                            border: Border(
+                              bottom: BorderSide(color: Colors.black.withValues(alpha: 0.06 * v)),
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: Transform.translate(
+                            offset: Offset(0, 6 * (1 - v)),
+                            child: Text(
+                              widget.titulo,
+                              style: const TextStyle(color: kTintaSeda, fontSize: 16, fontWeight: FontWeight.w600),
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
-        ),
-      ]),
+        ],
+      ),
+    );
+  }
+}
+
+/// La cabecera entra subiendo un poco y apareciendo, la primera vez que se ve la página.
+class _EntradaTitulo extends StatefulWidget {
+  const _EntradaTitulo({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_EntradaTitulo> createState() => _EntradaTituloState();
+}
+
+class _EntradaTituloState extends State<_EntradaTitulo> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 700))
+    ..forward();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
+    return AnimatedBuilder(
+      animation: _c,
+      child: widget.child,
+      builder: (context, child) {
+        final v = kCurvaSeda.transform(_c.value);
+        return Opacity(
+          opacity: Curves.easeOut.transform(_c.value),
+          child: Transform.translate(offset: Offset(0, 16 * (1 - v)), child: child),
+        );
+      },
     );
   }
 }
@@ -236,14 +300,23 @@ class RotuloSeda extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.fromLTRB(4, arriba, 4, 10),
-        child: Text(texto, style: const TextStyle(color: kGrisSeda, fontSize: 13, fontWeight: FontWeight.w500)),
-      );
+    padding: EdgeInsets.fromLTRB(4, arriba, 4, 10),
+    child: Text(
+      texto,
+      style: const TextStyle(color: kGrisSeda, fontSize: 13, fontWeight: FontWeight.w500),
+    ),
+  );
 }
 
 /// Una superficie blanca de esquinas amplias, con la sombra suave de la D.
 class SuperficieSeda extends StatelessWidget {
-  const SuperficieSeda({super.key, required this.child, this.padding = const EdgeInsets.all(18), this.radio = 24, this.color});
+  const SuperficieSeda({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(18),
+    this.radio = 24,
+    this.color,
+  });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -252,14 +325,14 @@ class SuperficieSeda extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: padding,
-        decoration: BoxDecoration(
-          color: color ?? kSuperficieSeda,
-          borderRadius: BorderRadius.circular(radio),
-          boxShadow: sombraSeda(),
-        ),
-        child: child,
-      );
+    padding: padding,
+    decoration: BoxDecoration(
+      color: color ?? kSuperficieSeda,
+      borderRadius: BorderRadius.circular(radio),
+      boxShadow: sombraSeda(),
+    ),
+    child: child,
+  );
 }
 
 /// Un grupo de filas de esquinas redondeadas, al estilo de los ajustes del sistema.
@@ -270,15 +343,25 @@ class GrupoSeda extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        decoration: BoxDecoration(color: kSuperficieSeda, borderRadius: BorderRadius.circular(18), boxShadow: sombraSeda(0.6)),
-        clipBehavior: Clip.antiAlias,
-        child: Column(children: [
-          for (var i = 0; i < filas.length; i++) ...[
-            filas[i],
-            if (i != filas.length - 1) const Padding(padding: EdgeInsets.only(left: 58), child: Divider(height: 1, thickness: 0.6, color: kLineaSeda)),
-          ],
-        ]),
-      );
+    decoration: BoxDecoration(
+      color: kSuperficieSeda,
+      borderRadius: BorderRadius.circular(18),
+      boxShadow: sombraSeda(0.6),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: Column(
+      children: [
+        for (var i = 0; i < filas.length; i++) ...[
+          filas[i],
+          if (i != filas.length - 1)
+            const Padding(
+              padding: EdgeInsets.only(left: 58),
+              child: Divider(height: 1, thickness: 0.6, color: kLineaSeda),
+            ),
+        ],
+      ],
+    ),
+  );
 }
 
 /// Una fila de un [GrupoSeda]: icono en su cuadradito de color, título (y debajo, el detalle) y, al
@@ -348,35 +431,44 @@ class _FilaSedaState extends State<FilaSeda> {
         duration: const Duration(milliseconds: 120),
         color: _abajo ? const Color(0xFFF1EFEB) : Colors.transparent,
         padding: const EdgeInsets.fromLTRB(14, 11, 12, 11),
-        child: Row(children: [
-          if (!widget.destructiva) ...[
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(color: widget.color, borderRadius: BorderRadius.circular(8)),
-              child: Icon(widget.icono, color: Colors.white, size: 18),
-            ),
-            const SizedBox(width: 14),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: widget.destructiva ? CrossAxisAlignment.center : CrossAxisAlignment.start,
-              children: [
-                Text(widget.titulo,
+        child: Row(
+          children: [
+            if (!widget.destructiva) ...[
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(color: widget.color, borderRadius: BorderRadius.circular(8)),
+                child: Icon(widget.icono, color: Colors.white, size: 18),
+              ),
+              const SizedBox(width: 14),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: widget.destructiva ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.titulo,
                     style: TextStyle(
                       color: widget.destructiva ? const Color(0xFFD9534F) : kTintaSeda,
                       fontSize: 15.5,
                       fontWeight: widget.destructiva ? FontWeight.w600 : FontWeight.w500,
-                    )),
-                if (widget.detalle != null) ...[
-                  const SizedBox(height: 1),
-                  Text(widget.detalle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: kGrisSeda, fontSize: 12.5)),
+                    ),
+                  ),
+                  if (widget.detalle != null) ...[
+                    const SizedBox(height: 1),
+                    Text(
+                      widget.detalle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: kGrisSeda, fontSize: 12.5),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          if (!widget.destructiva) ...[const SizedBox(width: 8), final_],
-        ]),
+            if (!widget.destructiva) ...[const SizedBox(width: 8), final_],
+          ],
+        ),
       ),
     );
   }
@@ -400,9 +492,11 @@ class GloboSeda extends StatelessWidget {
         constraints: const BoxConstraints(minWidth: 22),
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
         decoration: BoxDecoration(color: kAcentoSeda, borderRadius: BorderRadius.circular(99)),
-        child: Text(n > 9 ? '9+' : '$n',
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12.5)),
+        child: Text(
+          n > 9 ? '9+' : '$n',
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12.5),
+        ),
       ),
     );
   }
@@ -410,7 +504,14 @@ class GloboSeda extends StatelessWidget {
 
 /// Botón principal: negro, de esquinas amplias, a lo ancho.
 class BotonSeda extends StatelessWidget {
-  const BotonSeda({super.key, required this.texto, required this.onTap, this.icono, this.claro = false, this.ocupado = false});
+  const BotonSeda({
+    super.key,
+    required this.texto,
+    required this.onTap,
+    this.icono,
+    this.claro = false,
+    this.ocupado = false,
+  });
 
   final String texto;
   final IconData? icono;
@@ -445,10 +546,17 @@ class BotonSeda extends StatelessWidget {
                     height: 20,
                     child: CircularProgressIndicator(strokeWidth: 2.2, color: tinta),
                   )
-                : Row(key: ValueKey(texto), mainAxisSize: MainAxisSize.min, children: [
-                    if (icono != null) ...[Icon(icono, color: tinta, size: 20), const SizedBox(width: 8)],
-                    Text(texto, style: TextStyle(color: tinta, fontWeight: FontWeight.w600, fontSize: 15.5)),
-                  ]),
+                : Row(
+                    key: ValueKey(texto),
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (icono != null) ...[Icon(icono, color: tinta, size: 20), const SizedBox(width: 8)],
+                      Text(
+                        texto,
+                        style: TextStyle(color: tinta, fontWeight: FontWeight.w600, fontSize: 15.5),
+                      ),
+                    ],
+                  ),
           ),
         ),
       ),
