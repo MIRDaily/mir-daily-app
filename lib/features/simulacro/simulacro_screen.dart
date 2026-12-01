@@ -288,23 +288,32 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
     if (mounted) setState(() => _phase = 'results');
     _ajustarMusica();
 
+    // El provider se coge YA: después del `await` el contexto puede no valer.
+    // Vive por encima de las pantallas, así que sirve aunque esta se cierre.
+    final progreso = mounted ? context.read<ProgressProvider>() : null;
+
     // Guarda el simulacro en el historial. Igual que en la web es
     // "best-effort": el backend solo lo guarda de verdad si hay >=50
     // respuestas persistidas, y un fallo de red aquí no debe estropear la
     // pantalla de resultados que el usuario ya está viendo.
+    //
+    // Y se ESPERA antes de releer el progreso, como en la web: `/finish` es
+    // quien cierra los desafíos y paga el bono. Antes iban en paralelo, y si
+    // la lectura llegaba primero el «Entra en simulacro» no se veía en ese
+    // momento; salía en la siguiente ocasión, a veces al día siguiente.
     final sessionId = _sessionId;
     if (sessionId != null) {
-      _api.finishSimulacro(sessionId, _mode).catchError((_) {});
+      try {
+        await _api.finishSimulacro(sessionId, _mode);
+      } catch (_) {
+        // Se relee igual: el XP de cada pregunta ya está puesto.
+      }
     }
 
-    // El servidor ya ha sumado el XP del simulacro dentro de esas llamadas:
-    // basta con releer el progreso. Y aquí se acaba la actividad, así que aquí
-    // se abre el permiso de celebrar: si el usuario ha subido de nivel a mitad
-    // del test, la tarjeta ha esperado hasta ahora.
-    if (mounted) {
-      final progreso = context.read<ProgressProvider>();
-      progreso.refresh().whenComplete(progreso.permitirCelebracion);
-    }
+    // Aquí se acaba la actividad, así que aquí se abre el permiso de
+    // celebrar: si el usuario ha subido de nivel a mitad del test, la tarjeta
+    // ha esperado hasta ahora.
+    progreso?.refresh(trasActividad: true).whenComplete(progreso.permitirCelebracion);
   }
 
   /// «Crear otro» desde los resultados: el «a tu medida» no tiene creador aquí, se vuelve a Studio.

@@ -152,7 +152,7 @@ class _DeckStudyScreenState extends State<DeckStudyScreen> with SilencesBackgrou
     // La sesión de mazo se ha cerrado en el servidor y con ella el XP y los
     // desafíos: se relee y, ya en el resumen, se abre el permiso de celebrar.
     final progreso = context.read<ProgressProvider>();
-    progreso.refresh().whenComplete(progreso.permitirCelebracion);
+    progreso.refresh(trasActividad: true).whenComplete(progreso.permitirCelebracion);
   }
 
   @override

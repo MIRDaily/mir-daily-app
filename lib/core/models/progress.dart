@@ -176,6 +176,14 @@ class Challenge {
   /// Cómo se recuerda que este desafío ya se celebró.
   String get claveHecho => '$code|${periodKey ?? ''}';
 
+  /// Cuándo se completó (ISO 8601 con zona), o nulo si no lo está.
+  ///
+  /// Sirve para celebrar solo lo reciente: un «Haz el Daily» hecho en la web
+  /// por la mañana no debe saltar en la app por la tarde. Llega nulo si la
+  /// base de datos es anterior a diciembre de 2026, y entonces todo cuenta
+  /// como reciente (ver `esReciente` en `logros.dart`).
+  final String? completedAt;
+
   /// Solo en el desafío personalizado: `topic_id`, `topic_name`,
   /// `subject_name` y `accuracy` del tema más flojo del usuario.
   final Map<String, dynamic>? meta;
@@ -193,6 +201,7 @@ class Challenge {
     required this.sortOrder,
     required this.periodKey,
     required this.meta,
+    this.completedAt,
   });
 
   factory Challenge.fromJson(Map<String, dynamic> json) {
@@ -208,6 +217,7 @@ class Challenge {
       completed: json['completed'] == true,
       sortOrder: _int(json['sortOrder']),
       periodKey: json['periodKey'] as String?,
+      completedAt: json['completedAt'] as String?,
       meta: json['meta'] is Map
           ? Map<String, dynamic>.from(json['meta'] as Map)
           : null,
@@ -233,10 +243,18 @@ class ProgressSnapshot {
   final List<Challenge> daily;
   final List<Challenge> weekly;
 
+  /// La hora del servidor al contestar. La antigüedad de
+  /// [Challenge.completedAt] se mide con ella y no con el reloj del móvil, que
+  /// puede ir desfasado: uno adelantado unas horas lo daría todo por viejo y
+  /// no celebraría nada nunca. Nula con un backend anterior a diciembre de
+  /// 2026.
+  final String? serverTime;
+
   const ProgressSnapshot({
     required this.progress,
     required this.daily,
     required this.weekly,
+    this.serverTime,
   });
 
   factory ProgressSnapshot.fromJson(Map<String, dynamic> json) {
@@ -254,6 +272,7 @@ class ProgressSnapshot {
           : UserProgress.vacio,
       daily: lista(json['daily']),
       weekly: lista(json['weekly']),
+      serverTime: json['serverTime'] as String?,
     );
   }
 

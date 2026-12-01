@@ -13,6 +13,15 @@
 //       referencia, y a la siguiente lectura buena se celebraba el salto entero.
 //   A7  una respuesta tardía escribía los datos del usuario anterior.
 //   A8  los desafíos se recordaban solo por código, sin periodo.
+//
+// Y los del 01/12/2026 (gemelos de `test/logros.test.ts` de la web):
+//
+//   L1  la cola de pendientes no caducaba ni quitaba repetidos: el «Haz el
+//       Daily» de ayer y el de hoy salían juntos, idénticos.
+//   L2  un desafío conseguido hace horas en otro aparato se celebraba al
+//       terminar cualquier otra cosa.
+//   L5  una recarga tras cerrar una actividad reutilizaba una lectura que
+//       había salido ANTES del cierre.
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -330,10 +339,22 @@ void main() {
   });
 
   test('A7 · la cola y la referencia van por usuario', () async {
-    final espia = _Espia(_cuerpo(level: 3, xpTotal: xpParaNivel(3)));
+    // El desafío pendiente lleva clave y el servidor lo sigue dando por hecho:
+    // desde el 01/12/2026 la cola se concilia con cada respuesta y uno sin
+    // clave, o de otro día, se tiraría por eso y no por ser de otra cuenta.
+    final espia = _Espia(_cuerpo(
+      level: 3,
+      xpTotal: xpParaNivel(3),
+      daily: [_desafio('daily_done', '2026-09-21')],
+    ));
     final store = _StoreFalso()
       ..colas['u1'] = [
-        const Logro(id: 'de-u1', tipo: TipoLogro.desafio, titulo: 'Suyo')
+        const Logro(
+          id: 'de-u1',
+          tipo: TipoLogro.desafio,
+          titulo: 'Suyo',
+          clave: 'daily_done|2026-09-21',
+        )
       ];
     final p = ProgressProvider(_api(espia), store: store);
     addTearDown(p.dispose);
@@ -374,5 +395,150 @@ void main() {
     ));
 
     expect(detectarLogros(ref, mismo), isEmpty);
+  });
+
+  // -----------------------------------------------------------------------
+  // L1 . La cola se concilia con cada respuesta
+  // -----------------------------------------------------------------------
+  const hoy = '2026-12-01';
+  const ayer = '2026-11-30';
+  Logro enCola(String? clave, [String? id]) => Logro(
+        id: id ?? clave ?? 'sin',
+        tipo: TipoLogro.desafio,
+        titulo: 'Haz el Daily',
+        xp: 30,
+        scope: 'daily',
+        clave: clave,
+      );
+  ProgressSnapshot respuestaDeHoy(List<Map<String, dynamic>> daily) =>
+      ProgressSnapshot.fromJson({
+        ..._cuerpo(level: 12, xpTotal: 3918, daily: daily),
+        'serverTime': '2026-12-01T17:00:00.000Z',
+      });
+
+  test('L1 · el desafío de ayer se va; el de hoy se queda', () {
+    final out = conciliarCola(
+      [enCola('daily_done|$ayer'), enCola('daily_done|$hoy')],
+      respuestaDeHoy([_desafio('daily_done', hoy)]),
+    );
+    expect(out.map((l) => l.id), ['daily_done|$hoy'],
+        reason: 'con los dos salían a la vez dos «Haz el Daily» idénticos');
+  });
+
+  test('L1 · nunca dos con la misma clave; sin clave, fuera', () {
+    final out = conciliarCola(
+      [enCola('daily_done|$hoy', 'a'), enCola('daily_done|$hoy', 'b'), enCola(null)],
+      respuestaDeHoy([_desafio('daily_done', hoy)]),
+    );
+    expect(out.map((l) => l.id), ['a']);
+  });
+
+  test('L1 · niveles y simulados no se tocan; dos rachas iguales quedan en una', () {
+    final out = conciliarCola([
+      const Logro(id: 'n', tipo: TipoLogro.nivel, nivel: 12),
+      const Logro(id: 's', tipo: TipoLogro.desafio, titulo: 'x', simulado: true),
+      const Logro(id: 'r1', tipo: TipoLogro.racha, dias: 7),
+      const Logro(id: 'r2', tipo: TipoLogro.racha, dias: 7),
+    ], respuestaDeHoy(const []));
+    expect(out.map((l) => l.id), ['n', 's', 'r1']);
+  });
+
+  test('L1 · el escenario entero: ayer en la cola, hoy hecho, UN aviso', () async {
+    final espia = _Espia({
+      ..._cuerpo(level: 12, xpTotal: 3918, daily: [_desafio('daily_done', hoy)]),
+    });
+    final store = _StoreFalso()
+      ..referencias['u1'] = _ref(12, 3918, hechos: const ['daily_done|$ayer'])
+      ..colas['u1'] = [enCola('daily_done|$ayer')];
+    final p = ProgressProvider(_api(espia), store: store);
+    addTearDown(p.dispose);
+
+    p.setUsuario('u1');
+    // Antes de la primera respuesta la cola del disco NO se enseña, aunque
+    // haya permiso: puede ser de otro día.
+    p.permitirCelebracion();
+    expect(p.celebracionLista, isFalse);
+
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(p.logros.map((l) => l.clave), ['daily_done|$hoy']);
+    expect(p.celebracionLista, isTrue);
+    expect(store.colas['u1']!.map((l) => l.clave), ['daily_done|$hoy'],
+        reason: 'el de ayer sale también del disco');
+  });
+
+  test('L1 · si la conciliación vacía la cola, el permiso caduca igual', () async {
+    final espia = _Espia(_cuerpo(level: 12, xpTotal: 3918, daily: [_desafio('daily_done', hoy, hecho: false)]));
+    final store = _StoreFalso()
+      ..referencias['u1'] = _ref(12, 3918)
+      ..colas['u1'] = [enCola('daily_done|$ayer')];
+    final p = ProgressProvider(_api(espia), store: store, ventanaPermiso: const Duration(milliseconds: 40));
+    addTearDown(p.dispose);
+
+    p.setUsuario('u1');
+    p.permitirCelebracion(); // con algo en la cola: sin cuenta atrás
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(p.logros, isEmpty, reason: 'lo de ayer se ha ido');
+
+    // Ahora sí se consigue algo, pero el usuario está a mitad de otra cosa.
+    espia.respuesta = _cuerpo(level: 12, xpTotal: 3918, daily: [_desafio('daily_done', hoy)]);
+    await p.refresh();
+    expect(p.logros, hasLength(1));
+    expect(p.celebracionLista, isFalse, reason: 'el grifo se cerró a los 40 ms');
+  });
+
+  // -----------------------------------------------------------------------
+  // L2 . Solo se celebra lo reciente
+  // -----------------------------------------------------------------------
+  Map<String, dynamic> hechoHace(Duration hace) => {
+        ..._desafio('daily_done', hoy),
+        'completedAt': DateTime.parse('2026-12-01T17:00:00.000Z').subtract(hace).toIso8601String(),
+      };
+
+  test('L2 · lo de hace un momento sí; lo de hace horas, no', () {
+    final ahora = DateTime.parse('2026-12-01T17:00:00.000Z');
+    expect(esReciente(Challenge.fromJson(hechoHace(const Duration(minutes: 2))), ahora), isTrue);
+    expect(esReciente(Challenge.fromJson(hechoHace(kVentanaFrescura + const Duration(seconds: 1))), ahora),
+        isFalse);
+    expect(esReciente(Challenge.fromJson(_desafio('daily_done', hoy)), ahora), isTrue,
+        reason: 'sin completedAt (base de datos vieja), como antes');
+  });
+
+  test('L2 · el daily hecho en la web esta mañana NO salta en la app por la tarde', () {
+    final ref = _ref(12, 3918, hechos: const ['daily_done|$ayer']);
+    final tarde = respuestaDeHoy([hechoHace(const Duration(hours: 6))]);
+    expect(detectarLogros(ref, tarde), isEmpty);
+    expect(Referencia.de(tarde).hechos, contains('daily_done|$hoy'),
+        reason: 'se da por visto en silencio');
+  });
+
+  test('L2 · se mide con la hora del SERVIDOR, no con la del móvil', () {
+    // La respuesta es de 2026: con el reloj del aparato (hoy de verdad) todo
+    // sería viejo. Con el del servidor, hace un minuto.
+    final logros = detectarLogros(_ref(12, 3918), respuestaDeHoy([hechoHace(const Duration(minutes: 1))]));
+    expect(logros.single.clave, 'daily_done|$hoy');
+  });
+
+  // -----------------------------------------------------------------------
+  // L5 . Tras cerrar una actividad no se reutiliza una lectura vieja
+  // -----------------------------------------------------------------------
+  test('L5 · refresh(trasActividad) encadena UNA lectura; sin la bandera, ninguna', () async {
+    final espia = _Espia(_cuerpo())..retraso = const Duration(milliseconds: 30);
+    final p = ProgressProvider(_api(espia), store: _StoreFalso());
+    addTearDown(p.dispose);
+    p.setUsuario('u1');
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    espia.pedidas.clear();
+
+    // Volver del segundo plano: sale una lectura.
+    final enVuelo = p.refresh();
+    // Mientras vuela, otra pantalla pide releer sin haber cerrado nada.
+    await Future.wait([enVuelo, p.refresh()]);
+    expect(espia.pedidas, hasLength(1));
+
+    espia.pedidas.clear();
+    final otra = p.refresh();
+    // Ahora se cierra un simulacro: dos peticiones con la bandera comparten UNA de más.
+    await Future.wait([otra, p.refresh(trasActividad: true), p.refresh(trasActividad: true)]);
+    expect(espia.pedidas, hasLength(2));
   });
 }
