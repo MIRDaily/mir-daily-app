@@ -234,7 +234,6 @@ class _MapasScreenState extends State<MapasScreen> {
           onAbrir: _crearConIa,
         ),
         if (mapas.isNotEmpty) ...[
-          const SizedBox(height: 14),
           TextField(
             onChanged: (v) => setState(() => _buscar = v),
             decoration: InputDecoration(
