@@ -8,6 +8,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../models/creditos_ia.dart' show CobroIa;
 import '../models/ia.dart';
 import 'ia_indice.dart';
 import 'ia_stream.dart';
@@ -64,14 +65,17 @@ class IaService {
   }
 
   /// Índice de un documento largo: solo viaja el principio de cada sección.
+  /// Con créditos, el índice se anuncia a 0 créditos (como la web: `nuevoCobro(0)`).
   Future<List<TemaIndice>> indice(
     IaArea area, {
     required String titulo,
     required List<Seccion> secciones,
+    CobroIa? cobro,
   }) async {
     final cuerpo = await post(area, path: '/indice', cuerpo: {
       'titulo': titulo,
       'secciones': resumenParaIndice(secciones),
+      ...?cobro?.toJson(),
     });
     return sanitizeTemas(cuerpo['temas'], secciones.length);
   }

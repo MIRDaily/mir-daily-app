@@ -190,6 +190,17 @@ class MapasApi {
     );
   }
 
+  /// Crea un mapa (el de la IA: el árbol validado del final, nunca el borrador) y devuelve su id. La
+  /// carpeta NO se pone aquí: un disparador lo impide; va por `CarpetasApi.mover`.
+  Future<String> crear(String titulo, Map<String, dynamic> doc) async {
+    final t = titulo.trim().isEmpty ? 'Mapa sin título' : titulo.trim();
+    final (_, j) = await _pedir('POST', 'select=id', cuerpo: {'title': t.length > 200 ? t.substring(0, 200) : t, 'doc': doc}, devolver: true);
+    final f = j is List && j.isNotEmpty && j.first is Map ? j.first as Map : null;
+    final id = f?['id'];
+    if (id is! String) throw const MapasException('No se pudo guardar el mapa');
+    return id;
+  }
+
   /// Fija un mapa arriba de la lista, o lo quita (la columna `pinned`, como el botón de la web).
   Future<void> fijar(String id, bool fijado) async {
     await _pedir('PATCH', 'id=eq.${Uri.encodeQueryComponent(id)}', cuerpo: {'pinned': fijado});

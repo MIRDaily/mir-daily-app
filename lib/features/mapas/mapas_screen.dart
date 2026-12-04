@@ -8,8 +8,8 @@
 // - Cada mapa tiene su menú: fijarlo o quitarlo, y moverlo a otra carpeta (la herramienta para
 //   ordenar de verdad).
 //
-// La lista no baja los mapas enteros (sin miniatura hasta la tanda 6 de Studio). Crear, borrar y
-// la IA siguen en la web.
+// La lista no baja los mapas enteros (sin miniatura hasta la tanda 6 de Studio). Crear con IA desde un
+// documento, también aquí (crear_mapa_ia_screen.dart); crear a mano, borrar y los estilos siguen en la web.
 
 import 'dart:async';
 
@@ -21,13 +21,17 @@ import '../../core/responsive/breakpoints.dart';
 import '../../core/services/api_service.dart';
 import '../../core/services/carpetas.dart';
 import '../../core/services/haptics_service.dart';
+import '../../core/services/ia_service.dart' show IaArea;
 import '../../core/services/mapas_api.dart';
 import '../../core/theme/app_theme.dart';
+import '../../shared/ia/crear/boton_crear_ia.dart';
+import '../../shared/ia/crear/kit_crear.dart' show HerramientaIa;
 import '../../shared/ia/destino_carpeta.dart' show elegirCarpeta;
 import '../../shared/sticker/sticker.dart';
 import '../flashcards/widgets/flashcards_ui.dart' show iconoAsignatura;
 import '../resumenes/resumenes_grupo.dart' show resolveColorResumen;
 import 'aperturas_mapas.dart';
+import 'crear_mapa_ia_screen.dart';
 import 'mapa_screen.dart';
 import 'mapas_agrupar.dart';
 
@@ -112,6 +116,11 @@ class _MapasScreenState extends State<MapasScreen> {
     _reemplazar(m.copiaCon(abierto: ahora));
     unawaited(AperturasMapas.apuntar(_cuenta(), m.id, ahora));
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => MapaScreen(mapaId: m.id, titulo: m.titulo)));
+    if (mounted) _cargar();
+  }
+
+  Future<void> _crearConIa() async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CrearMapaIaScreen()));
     if (mounted) _cargar();
   }
 
@@ -210,11 +219,19 @@ class _MapasScreenState extends State<MapasScreen> {
         const SizedBox(height: 4),
         Text(
           mapas.isEmpty
-              ? 'Créalos en la web (Studio → Mapas) y aparecerán aquí.'
+              ? 'Crea uno desde un documento con la IA, o en la web (Studio → Mapas).'
               : '${mapas.length} ${mapas.length == 1 ? 'mapa' : 'mapas'}'
                   '${asignaturas > 0 ? ' en $asignaturas ${asignaturas == 1 ? 'asignatura' : 'asignaturas'}' : ''}'
-                  '. Aquí los miras y retocas; crearlos, estilos e IA, en la web.',
+                  '. Aquí los miras y retocas; los estilos y la edición completa, en la web.',
           style: const TextStyle(color: kMuted, fontSize: 13.5, height: 1.4),
+        ),
+        const SizedBox(height: 14),
+        BotonCrearConIa(
+          area: IaArea.mapas,
+          herramienta: HerramientaIa.mapa,
+          titulo: 'Crear con IA',
+          subtitulo: 'Elige un PDF, Word o PowerPoint y la IA lo convierte en un mapa.',
+          onAbrir: _crearConIa,
         ),
         if (mapas.isNotEmpty) ...[
           const SizedBox(height: 14),

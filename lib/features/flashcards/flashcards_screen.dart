@@ -11,8 +11,12 @@ import '../../core/responsive/content_shell.dart';
 import '../../core/responsive/master_detail_scaffold.dart';
 import '../../core/services/api_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/services/ia_service.dart';
+import '../../shared/ia/crear/boton_crear_ia.dart';
+import '../../shared/ia/crear/kit_crear.dart' show HerramientaIa;
 import '../../shared/sticker/sticker.dart';
 import '../../shared/sticker/textures.dart';
+import 'crear_flashcards_ia_screen.dart';
 import 'flashcard_deck_screen.dart';
 import 'widgets/flashcard_dialogs.dart';
 import 'widgets/flashcards_ui.dart';
@@ -138,6 +142,11 @@ class _FlashcardsScreenState extends State<FlashcardsScreen> {
     } catch (_) {
       _toast('No se pudo crear el grupo.');
     }
+  }
+
+  Future<void> _crearConIa() async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CrearFlashcardsIaScreen()));
+    if (mounted) _load();
   }
 
   Future<void> _renameDeck(FlashDeck deck) async {
@@ -269,6 +278,13 @@ class _FlashcardsScreenState extends State<FlashcardsScreen> {
             ]),
           ],
           const SizedBox(height: 18),
+          BotonCrearConIa(
+            area: IaArea.flashcards,
+            herramienta: HerramientaIa.flashcards,
+            titulo: 'Crear con IA',
+            subtitulo: 'Desde un PDF, Word o PowerPoint: tarjetas de fácil a demencial, ya en su grupo.',
+            onAbrir: _crearConIa,
+          ),
           if (_loading)
             for (var i = 0; i < 3; i++) const _FlashDeckSkeleton()
           else if (_error != null)

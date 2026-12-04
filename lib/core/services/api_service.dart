@@ -906,6 +906,50 @@ class ApiService {
     });
   }
 
+  /// Crea un grupo y devuelve su id (lo de la IA se guarda en él justo después).
+  Future<String> crearGrupoFlash(String name) async {
+    final json = await _request('POST', '/api/studio/flashcard-decks', body: {'name': name.trim()});
+    final deck = json['deck'];
+    final id = deck is Map ? deck['id'] : null;
+    if (id == null) throw const ApiException(500, 'No se pudo crear el grupo');
+    return '$id';
+  }
+
+  /// Guarda tarjetas de golpe (POST …/cards/bulk), en tandas de 150 como la web. El servidor quita
+  /// las repetidas y devuelve las creadas con su `itemId` (para poder revisarlas después).
+  Future<({int creadas, int repetidas, List<({String itemId, String flashcardId, String front})> tarjetas})> guardarTarjetasBulk(
+    String deckId,
+    List<Map<String, dynamic>> cards, {
+    bool aiGenerated = true,
+    void Function(int hechas, int total)? onProgreso,
+  }) async {
+    const tanda = 150;
+    var creadas = 0;
+    var repetidas = 0;
+    final out = <({String itemId, String flashcardId, String front})>[];
+    for (var i = 0; i < cards.length; i += tanda) {
+      final trozo = cards.sublist(i, i + tanda > cards.length ? cards.length : i + tanda);
+      final Map<String, dynamic> json;
+      try {
+        json = await _request('POST', '/api/studio/flashcard-decks/$deckId/cards/bulk', body: {
+          'cards': trozo,
+          if (aiGenerated) 'aiGenerated': true,
+        });
+      } on ApiException catch (e) {
+        throw ApiException(e.statusCode, creadas > 0 ? '${e.message}. Se guardaron $creadas antes del error.' : e.message);
+      }
+      creadas += json['created'] is num ? (json['created'] as num).toInt() : 0;
+      repetidas += json['duplicates'] is num ? (json['duplicates'] as num).toInt() : 0;
+      for (final c in (json['cards'] is List ? json['cards'] as List : const [])) {
+        if (c is Map && c['itemId'] != null && c['flashcardId'] != null) {
+          out.add((itemId: '${c['itemId']}', flashcardId: '${c['flashcardId']}', front: '${c['front'] ?? ''}'));
+        }
+      }
+      onProgreso?.call(i + trozo.length, cards.length);
+    }
+    return (creadas: creadas, repetidas: repetidas, tarjetas: out);
+  }
+
   Future<void> updateFlashDeck(
     String deckId, {
     String? name,
