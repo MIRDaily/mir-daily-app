@@ -103,6 +103,16 @@ flutter:
     - assets/audio/
     # La voz de la mascota (tools/generar_voz_mascota.mjs).
     - assets/audio/mascota/
+    # Música EXCLUSIVA de la variante D · Seda (lib/variantes/d_seda/musica_seda.dart).
+    # Solo entra en las APK de los sabores `seda` y `todas` (donde la D se puede elegir):
+    # las de Cartera, Órbita, Hoy y la app oficial no la llevan.
+    #  - carga/: el tema de la pantalla de carga; suena una vez, sin repetir.
+    #  - fondo/: la música de fondo; suenan por orden alfabético, con silencios entre medias,
+    #    y al acabar la lista vuelve a empezar. Basta con dejar o quitar ficheros aquí.
+    - path: assets/audio/seda/carga/
+      flavors: [seda, todas]
+    - path: assets/audio/seda/fondo/
+      flavors: [seda, todas]
     # Fotos de GramSwipe (tools/export_gramswipe.mjs).
     - assets/gramswipe/
     - assets/animations/

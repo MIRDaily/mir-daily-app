@@ -1,13 +1,17 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../core/diseno/orden_nuevo.dart';
+import '../../core/diseno/piezas_orden.dart';
 import '../../core/models/ecg_core.dart';
 import '../../core/models/ecg_patrones.dart';
 import '../../core/responsive/breakpoints.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/sticker/sticker.dart';
 import '../../shared/sticker/textures.dart';
+import 'animaciones_pasos.dart';
 import 'electro_web_view.dart';
 import 'explorador/ecg_lienzos.dart';
 import 'explorador/explorador_ecg_screen.dart';
@@ -17,11 +21,32 @@ import 'explorador/explorador_ecg_screen.dart';
 ///  1. APRENDE — la Academia (ruta guiada, web embebida).
 ///  2. PRACTICA — el Explorador de 12 derivaciones (nativo), con acceso directo al modo examen.
 /// Al terminar la ruta, la Academia también lleva al Explorador.
-class ElectrosHubScreen extends StatelessWidget {
+/// En la D · Seda (orden nuevo) todo cabe de un vistazo, sin scroll: ver [_ElectrosHubScreenState._deUnVistazo].
+class ElectrosHubScreen extends StatefulWidget {
   const ElectrosHubScreen({super.key});
 
+  @override
+  State<ElectrosHubScreen> createState() => _ElectrosHubScreenState();
+}
+
+class _ElectrosHubScreenState extends State<ElectrosHubScreen> {
   static const Color _rosa = Color(0xFFD4978C);
   static const Color _verde = Color(0xFF6E8E6B);
+  static const String _academia = 'assets/electros/academia';
+
+  /// La Academia se empieza a cargar al entrar aquí: al pulsarla ya está pintada y se anima con
+  /// la transición en vez de aparecer de golpe al acabar.
+  @override
+  void initState() {
+    super.initState();
+    SesionWeb.precargar(_academia);
+  }
+
+  @override
+  void dispose() {
+    SesionWeb.soltarPrecarga();
+    super.dispose();
+  }
 
   void _openExplorador(BuildContext context, {bool examen = false}) {
     Navigator.of(context).push(MaterialPageRoute(
@@ -29,11 +54,12 @@ class ElectrosHubScreen extends StatelessWidget {
     ));
   }
 
+  /// Al salir, la Academia se guarda ya pintada (SesionWeb.devolver) para la siguiente entrada.
   void _openAcademia(BuildContext context) {
-    Navigator.of(context).push(MaterialPageRoute(
+    Navigator.of(context).push(RutaElectro<void>(
       builder: (_) => ElectroWebView(
         title: 'Academia ECG',
-        assetPrefix: 'assets/electros/academia',
+        assetPrefix: _academia,
         onOpenSimulador: () => _openExplorador(context),
       ),
     ));
@@ -41,6 +67,147 @@ class ElectrosHubScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Orden nuevo (core/diseno/orden_nuevo.dart): el título una vez, en la cabecera.
+    // Con la cabecera compacta (core/diseno/cabecera_compacta.dart), el título va en la barra, junto
+    // a la flecha, y lo que se ahorra se lo reparten los dos pasos.
+    final nuevo = OrdenNuevo.de(context);
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: cabeceraEnBarra(context)
+          ? barraOrden(titulo: 'Electros')
+          : AppBar(title: nuevo ? null : const Text('Electros')),
+      body: SafeArea(
+        top: false,
+        child: nuevo ? _deUnVistazo(context) : _deSiempre(context),
+      ),
+    );
+  }
+
+  /// La D · Seda: todo de un vistazo, sin scroll. La cabecera y el monitor miden lo de siempre, y
+  /// los dos pasos se reparten el alto que queda, con los botones abajo, a mano del pulgar. Solo si
+  /// no cabe ni así (un móvil muy bajo o la letra muy grande) la pantalla se desplaza.
+  Widget _deUnVistazo(BuildContext context) {
+    final gutter = context.bodyGutter;
+    const arriba = 8.0;
+    // Más que la sombra de la última tarjeta, que se pinta fuera de ella.
+    const abajo = 16.0;
+    // [llenar]: en el móvil la tarjeta se estira y la animación ocupa lo que sobra; en tablet, que
+    // van a su alto, la animación lleva uno fijo.
+    _PasoCompacto academia({required bool llenar}) => _PasoCompacto(
+      llenar: llenar,
+      animacion: const LeccionOndas(color: _rosa),
+      numero: 1,
+      etiqueta: 'APRENDE',
+      color: _rosa,
+      icono: Icons.school_rounded,
+      titulo: 'Academia ECG',
+      // Una línea en un móvil de 360 de ancho: lo que se ahorra es el hueco de la animación.
+      texto: 'De la chispa eléctrica a los algoritmos.',
+      onTap: () => _openAcademia(context),
+      acciones: [
+        Expanded(
+          child: StickerButton(
+            label: 'Empezar la ruta',
+            icon: Icons.arrow_forward_rounded,
+            color: _rosa,
+            compact: true,
+            expand: true,
+            onPressed: () => _openAcademia(context),
+          ),
+        ),
+      ],
+    );
+    _PasoCompacto explorador({required bool llenar}) => _PasoCompacto(
+      llenar: llenar,
+      animacion: const LecturaDoceDerivaciones(color: _verde),
+      numero: 2,
+      etiqueta: 'PRACTICA',
+      color: _verde,
+      icono: Icons.monitor_heart_rounded,
+      titulo: 'Explorador ECG',
+      // Las 12 derivaciones ya las enseña la animación.
+      texto: '${patronesEcg.length} diagnósticos clave del MIR.',
+      onTap: () => _openExplorador(context),
+      acciones: [
+        Expanded(
+          child: StickerButton(
+            label: 'Explorar',
+            icon: Icons.travel_explore_rounded,
+            color: _verde,
+            compact: true,
+            expand: true,
+            onPressed: () => _openExplorador(context),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: GhostButton(
+            label: 'Examen',
+            icon: Icons.quiz_rounded,
+            compact: true,
+            expand: true,
+            onPressed: () => _openExplorador(context, examen: true),
+          ),
+        ),
+      ],
+    );
+
+    return LayoutBuilder(builder: (context, caja) {
+      // En tablet, los dos pasos lado a lado y a su alto; en el móvil, uno encima del otro y
+      // estirados hasta llenar la pantalla.
+      final enFila = math.min(caja.maxWidth - 2 * gutter, 980) >= kMediumMinWidth;
+      final pasos = enFila
+          ? Align(
+              alignment: Alignment.topCenter,
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: academia(llenar: false)),
+                    const SizedBox(width: 20),
+                    Expanded(child: explorador(llenar: false)),
+                  ],
+                ),
+              ),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: academia(llenar: true)),
+                const SizedBox(height: 14),
+                Expanded(child: explorador(llenar: true)),
+              ],
+            );
+      return SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(gutter, arriba, gutter, abajo),
+        child: Center(
+          child: ConstrainedBox(
+            // Al menos el alto de la pantalla, para que los pasos llenen lo que sobra. Redondeado
+            // hacia abajo: que no quede ni una décima de scroll cuando cabe.
+            constraints: BoxConstraints(
+              maxWidth: 980,
+              minHeight: math.max(0, (caja.maxHeight - arriba - abajo).floorToDouble()),
+            ),
+            child: IntrinsicHeight(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  CabeceraOrden(titulo: 'Electros', enBarra: cabeceraEnBarra(context)),
+                  const _MonitorPortada(),
+                  const SizedBox(height: 16),
+                  Expanded(child: pasos),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    });
+  }
+
+  /// La de siempre (app oficial y variantes A, B y C), sin tocar.
+  Widget _deSiempre(BuildContext context) {
     final dosColumnas = context.usesTwoPane;
     final academia = _TarjetaPaso(
       numero: 1,
@@ -89,62 +256,55 @@ class ElectrosHubScreen extends StatelessWidget {
       ],
     );
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(title: const Text('Electros')),
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          physics: const BouncingScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(context.bodyGutter, 8, context.bodyGutter, 40),
-          children: [
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 980),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(
-                      'Electrocardiografía',
-                      style: TextStyle(
-                        color: kInk,
-                        fontSize: 26,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -0.5,
-                        height: 1.15,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Primero entiende de dónde sale cada onda; luego entrena el ojo con trazos reales.',
-                      style: TextStyle(color: kMuted, fontSize: 13.5, height: 1.4),
-                    ),
-                    const SizedBox(height: 16),
-                    const _MonitorPortada(),
-                    const SizedBox(height: 22),
-                    if (dosColumnas)
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(child: academia),
-                            const SizedBox(width: 20),
-                            Expanded(child: explorador),
-                          ],
-                        ),
-                      )
-                    else ...[
-                      academia,
-                      const SizedBox(height: 18),
-                      explorador,
-                    ],
-                  ],
+    return ListView(
+      physics: const BouncingScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(context.bodyGutter, 8, context.bodyGutter, 40),
+      children: [
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 980),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Electrocardiografía',
+                  style: TextStyle(
+                    color: kInk,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.5,
+                    height: 1.15,
+                  ),
                 ),
-              ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Primero entiende de dónde sale cada onda; luego entrena el ojo con trazos reales.',
+                  style: TextStyle(color: kMuted, fontSize: 13.5, height: 1.4),
+                ),
+                const SizedBox(height: 16),
+                const _MonitorPortada(),
+                const SizedBox(height: 22),
+                if (dosColumnas)
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: academia),
+                        const SizedBox(width: 20),
+                        Expanded(child: explorador),
+                      ],
+                    ),
+                  )
+                else ...[
+                  academia,
+                  const SizedBox(height: 18),
+                  explorador,
+                ],
+              ],
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -471,6 +631,107 @@ class _TarjetaPaso extends StatelessWidget {
             if (i > 0) const SizedBox(height: 10),
             acciones[i],
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// El paso en la D · Seda: lo mismo en menos alto. El icono y el título en una línea, una frase y
+/// los botones. Sin pastillas de datos. Si le sobra alto, lo sobrante queda entre la frase y los
+/// botones, que siempre van abajo, y ahí va su animación en bucle (animaciones_pasos.dart).
+class _PasoCompacto extends StatelessWidget {
+  final int numero;
+  final String etiqueta;
+  final Color color;
+  final IconData icono;
+  final String titulo;
+  final String texto;
+  final VoidCallback onTap;
+
+  /// Los botones, ya envueltos en `Expanded` para que se repartan el ancho de la fila.
+  final List<Widget> acciones;
+
+  /// La animación del hueco. No suma alto: con [llenar] ocupa lo que sobre (y si no sobra, no se
+  /// pinta); sin él, un alto fijo.
+  final Widget animacion;
+  final bool llenar;
+
+  const _PasoCompacto({
+    required this.animacion,
+    required this.llenar,
+    required this.numero,
+    required this.etiqueta,
+    required this.color,
+    required this.icono,
+    required this.titulo,
+    required this.texto,
+    required this.onTap,
+    required this.acciones,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return StickerCard(
+      radius: 22,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      // El papel milimetrado del ECG, teñido del color del paso.
+      texture: graphPaper(tint: color, step: 12),
+      onTap: onTap,
+      pressDelay: _kHundido,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: kInk, width: 2),
+                  boxShadow: inkShadow(3),
+                ),
+                child: Icon(icono, color: Colors.white, size: 23),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '$numero · $etiqueta',
+                      style: const TextStyle(color: kMuted, fontSize: 10.5, fontWeight: FontWeight.w900, letterSpacing: 0.9),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      titulo,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: kInk,
+                        fontSize: 19,
+                        fontWeight: FontWeight.w900,
+                        height: 1.15,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(texto, style: const TextStyle(color: kMuted, fontSize: 13.5, height: 1.4)),
+          if (llenar)
+            Expanded(child: animacion)
+          else
+            Padding(padding: const EdgeInsets.only(top: 12), child: SizedBox(height: 100, child: animacion)),
+          const SizedBox(height: 12),
+          Row(children: acciones),
         ],
       ),
     );

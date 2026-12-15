@@ -68,16 +68,22 @@ class _SinClasificarScreenState extends State<SinClasificarScreen> {
     });
     final n = fuera.length;
     final asig = _arbol?.where((a) => a.id == destino.subjectId).firstOrNull;
+    // El navegador se coge ahora: el aviso sigue a la vista unos segundos aunque se salga de esta
+    // pantalla, y entonces su `context` ya no sirve para navegar (el botón no hacía nada).
+    final navegador = Navigator.of(context);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
         content: Text('${n == 1 ? 'Movido' : '$n movidos'} a ${nombreCarpeta(_arbol, destino, corto: true)}'),
         behavior: SnackBarBehavior.floating,
+        // Con botón, Flutter deja el aviso fijo hasta tocarlo, y como lo pinta el ScaffoldMessenger de
+        // la app, salía en todas las pantallas. Este se va solo, como los demás.
+        persist: false,
         action: asig == null
             ? null
             : SnackBarAction(
                 label: 'Ver la carpeta',
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                onPressed: () => navegador.push(MaterialPageRoute(
                   builder: (_) => CarpetaBibliotecaScreen(asignatura: asig, topicId: destino.topicId),
                 )),
               ),

@@ -29,7 +29,7 @@ class _FakeApi extends ApiService {
 
   @override
   Future<List<SimSession>> getSimulacroHistory(
-          {int limit = 20, int offset = 0}) async =>
+          {int limit = 20, int offset = 0, bool soloExamenes = false}) async =>
       [_session('s1'), _session('s2')];
 
   @override

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/diseno/orden_nuevo.dart';
+import '../../core/diseno/piezas_orden.dart';
 import '../../core/models/flashcards.dart';
 import '../../core/models/models.dart';
 import '../../core/responsive/breakpoints.dart';
@@ -11,8 +13,12 @@ import '../../core/responsive/content_shell.dart';
 import '../../core/responsive/master_detail_scaffold.dart';
 import '../../core/services/api_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/services/ia_service.dart';
+import '../../shared/ia/crear/boton_crear_ia.dart';
+import '../../shared/ia/crear/kit_crear.dart' show HerramientaIa;
 import '../../shared/sticker/sticker.dart';
 import '../../shared/sticker/textures.dart';
+import 'crear_flashcards_ia_screen.dart';
 import 'flashcard_deck_screen.dart';
 import 'widgets/flashcard_dialogs.dart';
 import 'widgets/flashcards_ui.dart';
@@ -43,6 +49,9 @@ class _FlashcardsScreenState extends State<FlashcardsScreen> {
   FlashForecast? _forecast;
   FlashStats? _stats;
 
+  /// Orden nuevo: la lista salió de lo recordado de esta sesión (sin fundido de entrada).
+  bool _deRecuerdo = false;
+
   final _query = TextEditingController();
   OrdenAsignaturas _orden = OrdenAsignaturas.pendientes;
   final Set<CategoriaAsignatura> _plegadas = {};
@@ -58,8 +67,26 @@ class _FlashcardsScreenState extends State<FlashcardsScreen> {
   @override
   void initState() {
     super.initState();
+    if (OrdenNuevo.leer(context)) {
+      final r = RecuerdoOrden.leer<(List<FlashDeck>, FlashForecast?, FlashStats?)>(context, 'flashcards');
+      if (r != null) {
+        _decks = r.$1;
+        _forecast = r.$2;
+        _stats = r.$3;
+        _loading = false;
+        _deRecuerdo = true;
+      }
+    }
     _leerPrefs();
     _load();
+  }
+
+  /// Orden nuevo: guarda lo último visto para la próxima vez que se abra.
+  void _recordar() {
+    final d = _decks;
+    if (d != null && mounted && OrdenNuevo.leer(context)) {
+      RecuerdoOrden.guardar(context, 'flashcards', (d, _forecast, _stats));
+    }
   }
 
   @override
@@ -104,9 +131,11 @@ class _FlashcardsScreenState extends State<FlashcardsScreen> {
     // El panel es informativo: si falla, la pantalla sigue siendo usable.
     _api.getFlashcardForecast().then((f) {
       if (mounted) setState(() => _forecast = f);
+      _recordar();
     }).catchError((_) {});
     _api.getFlashcardStats().then((s) {
       if (mounted) setState(() => _stats = s);
+      _recordar();
     }).catchError((_) {});
     try {
       final decks = await _api.getFlashDecks();
@@ -118,6 +147,7 @@ class _FlashcardsScreenState extends State<FlashcardsScreen> {
           _selectedDeck = decks.where((d) => d.id == _selectedDeck!.id).firstOrNull;
         }
       });
+      _recordar();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -138,6 +168,11 @@ class _FlashcardsScreenState extends State<FlashcardsScreen> {
     } catch (_) {
       _toast('No se pudo crear el grupo.');
     }
+  }
+
+  Future<void> _crearConIa() async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CrearFlashcardsIaScreen()));
+    if (mounted) _load();
   }
 
   Future<void> _renameDeck(FlashDeck deck) async {
@@ -183,13 +218,17 @@ class _FlashcardsScreenState extends State<FlashcardsScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.background,
+      // Con la cabecera compacta (core/diseno/cabecera_compacta.dart), el título y la cifra de hoy
+      // van en la barra. En dos paneles no hay barra: la cabecera es la de la lista.
       appBar: twoPane
           ? null
-          : AppBar(
-              backgroundColor: AppColors.background,
-              surfaceTintColor: Colors.transparent,
-              elevation: 0,
-            ),
+          : cabeceraEnBarra(context)
+              ? barraOrden(titulo: 'Flashcards', acciones: _accionesOrden(decks))
+              : AppBar(
+                  backgroundColor: AppColors.background,
+                  surfaceTintColor: Colors.transparent,
+                  elevation: 0,
+                ),
       floatingActionButton: twoPane
           ? null
           : Padding(
@@ -217,7 +256,7 @@ class _FlashcardsScreenState extends State<FlashcardsScreen> {
                     onPressed: _createDeck,
                   ),
                 ],
-                master: _gallery(decks),
+                master: OrdenNuevo.de(context) ? _galeriaOrden(decks) : _gallery(decks),
                 detail: _selectedDeck == null
                     ? const MasterDetailEmpty(
                         icon: Icons.style_rounded,
@@ -237,7 +276,7 @@ class _FlashcardsScreenState extends State<FlashcardsScreen> {
                         }),
                       ),
               )
-            : BodyConstraint(child: _gallery(decks)),
+            : BodyConstraint(child: OrdenNuevo.de(context) ? _galeriaOrden(decks) : _gallery(decks)),
       ),
     );
   }
@@ -269,6 +308,13 @@ class _FlashcardsScreenState extends State<FlashcardsScreen> {
             ]),
           ],
           const SizedBox(height: 18),
+          BotonCrearConIa(
+            area: IaArea.flashcards,
+            herramienta: HerramientaIa.flashcards,
+            titulo: 'Crear con IA',
+            subtitulo: 'Desde un PDF, Word o PowerPoint: tarjetas de fácil a demencial, ya en su grupo.',
+            onAbrir: _crearConIa,
+          ),
           if (_loading)
             for (var i = 0; i < 3; i++) const _FlashDeckSkeleton()
           else if (_error != null)
@@ -331,6 +377,105 @@ class _FlashcardsScreenState extends State<FlashcardsScreen> {
       ),
     );
   }
+
+  /// A la derecha del título en el orden nuevo: las tarjetas que tocan hoy, si hay. En la cabecera
+  /// o, con la cabecera compacta, en la barra.
+  List<Widget> _accionesOrden(List<FlashDeck> decks) {
+    final due = decks.fold<int>(0, (a, d) => a + d.dueCards);
+    return [if (due > 0) StatChip(value: '$due', label: 'para hoy')];
+  }
+
+  /// La galería en el orden nuevo (core/diseno/orden_nuevo.dart):
+  ///  - cabecera corta, con la cifra de hoy en un hueco que no cambia de alto;
+  ///  - primero la lista, que es lo que se viene a tocar; la previsión y el
+  ///    estado de las tarjetas, debajo: llegan por su cuenta y, al llegar, ya
+  ///    no empujan la lista fuera de la pantalla;
+  ///  - mientras carga, el sitio de la lista vacío; al llegar, de un fundido.
+  Widget _galeriaOrden(List<FlashDeck> decks) {
+    final secciones = agruparAsignaturas(decks, _query.text, _orden);
+
+    Widget lista() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _buscadorYOrden(),
+          const SizedBox(height: 14),
+          if (secciones.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Text(
+                'Ninguna asignatura coincide con «${_query.text.trim()}».',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Color(0xFF9CA3AF), fontSize: 13, fontWeight: FontWeight.w700),
+              ),
+            )
+          else ...[
+            const WorkCountsHeader(trailing: 38),
+            for (final s in secciones) ..._seccion(s.categoria, s.grupos),
+          ],
+          const SizedBox(height: 22),
+          FlashProgressPanel(forecast: _forecast, stats: _stats, accent: const Color(0xFFE8A598)),
+        ]);
+
+    return RefreshIndicator(
+      color: AppColors.primary,
+      onRefresh: _load,
+      child: ListView(
+        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+        padding: const EdgeInsets.fromLTRB(20, 6, 20, 100),
+        children: [
+          CabeceraOrden(
+            titulo: 'Flashcards',
+            frase: 'Tus tarjetas por asignatura, con repaso espaciado.',
+            acciones: _accionesOrden(decks),
+            enBarra: cabeceraEnBarra(context) && !context.usesTwoPane,
+          ),
+          if (_loading)
+            const EsperaOrden(alto: 360)
+          else if (_error != null)
+            _ErrorBox(message: _error!, onRetry: _load)
+          else if (decks.isEmpty)
+            const _EmptyFlashcards()
+          else if (_deRecuerdo)
+            lista()
+          else
+            AparicionOrden(child: lista()),
+        ],
+      ),
+    );
+  }
+
+  Widget _buscadorYOrden() => Row(children: [
+        Expanded(
+          child: InkInput(
+            controller: _query,
+            hint: 'Buscar asignatura…',
+            onChanged: (_) => setState(() {}),
+          ),
+        ),
+        const SizedBox(width: 8),
+        PopupMenuButton<OrdenAsignaturas>(
+          tooltip: 'Orden',
+          initialValue: _orden,
+          onSelected: (o) {
+            setState(() => _orden = o);
+            _guardarPrefs();
+          },
+          itemBuilder: (_) => [
+            for (final o in OrdenAsignaturas.values) PopupMenuItem(value: o, child: Text(kNombreOrden[o]!)),
+          ],
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: kHairline, width: 2),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.sort_rounded, size: 18, color: kMuted),
+              const SizedBox(width: 4),
+              Text(kNombreOrden[_orden]!, style: const TextStyle(color: kInk, fontSize: 13, fontWeight: FontWeight.w800)),
+            ]),
+          ),
+        ),
+      ]);
 
   List<Widget> _seccion(CategoriaAsignatura cat, List<FlashDeck> grupos) {
     final plegada = _plegadas.contains(cat);

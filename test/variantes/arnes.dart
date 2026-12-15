@@ -7,6 +7,7 @@
 // respuestas que una pantalla necesita para pintarse (el perfil, el progreso, el daily) se
 // sobrescriben aquí con datos de prueba. Nunca se escribe en producción.
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -16,11 +17,16 @@ import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:mirdaily_app/core/audio/background_music.dart';
 import 'package:mirdaily_app/core/models/analytics.dart';
 import 'package:mirdaily_app/core/models/models.dart';
 import 'package:mirdaily_app/core/models/progreso_semana.dart';
 import 'package:mirdaily_app/core/models/progress.dart';
 import 'package:mirdaily_app/core/models/tutoriales.dart';
+import 'package:mirdaily_app/core/diseno/cabecera_compacta.dart';
+import 'package:mirdaily_app/core/diseno/medguess_alternativo.dart';
+import 'package:mirdaily_app/core/diseno/orden_nuevo.dart';
+import 'package:mirdaily_app/core/diseno/selector_mazos_nuevo.dart';
 import 'package:mirdaily_app/core/providers/auth_provider.dart';
 import 'package:mirdaily_app/core/providers/daily_provider.dart';
 import 'package:mirdaily_app/core/providers/progress_provider.dart';
@@ -39,6 +45,7 @@ import 'package:mirdaily_app/core/services/reportes_api.dart';
 import 'package:mirdaily_app/core/services/tutoriales_api.dart';
 import 'package:mirdaily_app/core/theme/app_theme.dart';
 import 'package:mirdaily_app/features/focus/providers/focus_provider.dart';
+import 'package:mirdaily_app/features/musica/almacen_musica.dart';
 import 'package:mirdaily_app/features/progress/celebracion_logros.dart';
 import 'package:mirdaily_app/features/resumenes/resumenes_api.dart';
 import 'package:mirdaily_app/features/resumenes/resumenes_ia.dart';
@@ -46,6 +53,9 @@ import 'package:mirdaily_app/features/tutorial/tutorial_overlay.dart';
 import 'package:mirdaily_app/features/tutorial/tutoriales_controller.dart';
 import 'package:mirdaily_app/variantes/comun/armazon_variantes.dart';
 import 'package:mirdaily_app/variantes/comun/variante.dart';
+import 'package:mirdaily_app/variantes/d_seda/estilo_cabecera_seda.dart';
+import 'package:mirdaily_app/variantes/d_seda/medguess/medguess_seda.dart';
+import 'package:mirdaily_app/variantes/d_seda/musica_seda.dart';
 
 const String kBase = 'https://api.sin-red.test';
 
@@ -73,8 +83,12 @@ class RedFalsa {
   /// Para las pocas rutas que una prueba quiere que contesten.
   http.Response? Function(http.Request req)? respuesta;
 
+  /// Lo que tarda en contestar, como una red de verdad. Cero salvo en las capturas de carga.
+  Duration retraso = Duration.zero;
+
   late final http.Client cliente = MockClient((req) async {
     pedidas.add(req);
+    if (retraso > Duration.zero) await Future<void>.delayed(retraso);
     final r = respuesta?.call(req);
     return r ?? http.Response(jsonEncode({'success': false, 'error': 'sin red (test)'}), 503);
   });
@@ -155,9 +169,114 @@ class ApiSinRed extends ApiService {
   /// Cuántas veces se ha pedido la serie del Panel (para comprobar que no se pide antes de verlo).
   int pedidasPanel = 0;
 
+  /// Con resultados de prueba (para el daily renovado de la D): el envío, los resultados de hoy, el
+  /// ranking, la distribución y el resumen. Sin esto, como siempre: van a la red falsa y fallan.
+  bool resultadosDePrueba = false;
+
+  /// Lo que se ha enviado con [submitAnswers] (con [resultadosDePrueba]).
+  final List<List<UserAnswer>> enviados = [];
+
+  @override
+  Future<SubmitResult> submitAnswers(List<UserAnswer> answers) async {
+    if (!resultadosDePrueba) return super.submitAnswers(answers);
+    enviados.add(List.of(answers));
+    return SubmitResult.fromJson({
+      'correctCount': 4,
+      'totalQuestions': 5,
+      'score': 1040,
+      'totalTime': 161,
+      'percentage': 80,
+      'breakdown': {'knowledgeScore': 800, 'timeBonus': 240, 'total': 1040},
+    });
+  }
+
+  @override
+  Future<DailyResults> getResultsToday() async {
+    if (!resultadosDePrueba) return super.getResultsToday();
+    return DailyResults.fromJson({
+      'meToday': {
+        'score': 1040,
+        'correctCount': 4,
+        'totalQuestions': 5,
+        'totalTime': 161,
+        'breakdown': {'knowledgeScore': 800, 'timeBonus': 240, 'total': 1040},
+      },
+      'reviewQuestions': [
+        for (final (i, a) in const ['Cardiología', 'Digestivo', 'Neurología', 'Infecciosas', 'Ginecología'].indexed)
+          {
+            'questionId': 'q$i',
+            'statement': 'Pregunta de prueba $i de $a: ¿cuál es la respuesta correcta?',
+            'options': const ['Uno', 'Dos', 'Tres', 'Cuatro'],
+            'correctAnswer': 1,
+            'selectedAnswer': i == 2 ? 3 : 1,
+            'isCorrect': i != 2,
+            'explanation': 'Explicación de prueba de la pregunta $i.',
+          },
+      ],
+      'mean': 812.4,
+      'stdDev': 160,
+      'zScore': 1.42,
+    });
+  }
+
+  @override
+  Future<List<RankingEntry>> getRanking() async {
+    if (!resultadosDePrueba) return super.getRanking();
+    const nombres = ['Lucía', 'Marcos', 'Irene', 'Residente', 'Pablo', 'Sara', 'Hugo', 'Nerea', 'Álvaro', 'Clara', 'Diego', 'Elena'];
+    return [
+      for (final (i, n) in nombres.indexed)
+        RankingEntry.fromJson({
+          'position': i + 1,
+          'displayName': n,
+          'avatarId': 1 + i % 8,
+          'score': 1210 - i * 38,
+          'correctCount': 5 - i ~/ 4,
+          'totalTime': 120 + i * 9,
+          'isBot': false,
+          'userId': i == 3 ? 'u-prueba' : 'u-$i',
+        }),
+    ];
+  }
+
+  @override
+  Future<ScoreDistribution> getScoreDistribution() async {
+    if (!resultadosDePrueba) return super.getScoreDistribution();
+    return ScoreDistribution.fromJson({
+      'scores': [for (var i = 0; i < 230; i++) (820 + 260 * ((i * 37 % 100) / 100 - 0.5) * ((i * 13 % 7) / 4)).round()],
+      'mean': 812.4,
+      'median': 830,
+      'percentile': 78,
+      'totalUsers': 230,
+      'sameScoreCount': 2,
+      'userScore': 1040,
+    });
+  }
+
+  @override
+  Future<StatsSummary> getStatsSummary() async {
+    if (!resultadosDePrueba) return super.getStatsSummary();
+    return StatsSummary.fromJson({
+      'avgPercentage': 74,
+      'totalQuestions': 105,
+      'trend': 3,
+      'trendType': 'full',
+      'state': 'ok',
+      'basis': {'dailys30': 21},
+    });
+  }
+
+  /// Otra serie para el Panel (las capturas del tablero la ponen con puntuaciones de verdad, de 0 a
+  /// 1.300). Sin ella, la de siempre.
+  TimeSeriesResponse? serie;
+
   // El Panel, con datos de prueba (para que las capturas no salgan con tarjetas de error).
   @override
-  Future<TimeSeriesResponse> getTimeSeries() async => TimeSeriesResponse.fromJson({
+  Future<TimeSeriesResponse> getTimeSeries() async {
+    if (serie != null) {
+      pedidasPanel++;
+      return serie!;
+    }
+    return TimeSeriesResponse.fromJson({
         if (++pedidasPanel > 0) 'status': 'ok',
         'totalPoints': 30,
         'avgScore30': 68.4,
@@ -171,6 +290,7 @@ class ApiSinRed extends ApiService {
             },
         ],
       });
+  }
 
   @override
   Future<ActivityHeatmap> getActivityHeatmap() async => ActivityHeatmap.fromJson({
@@ -193,15 +313,31 @@ class ApiSinRed extends ApiService {
         'youWereCorrect': false,
       });
 
+  /// Los periodos con los que se ha pedido el esfuerzo (para el selector del tablero de la D).
+  final List<AnalyticsWindow> ventanasEsfuerzo = [];
+
   @override
-  Future<EffortResponse> getEffort(AnalyticsWindow window) async => EffortResponse.fromJson({
-        'totals': {'questions': 640, 'correct': 430, 'wrong': 170, 'blank': 40, 'timeSpentSeconds': 28800},
-        'byMode': [
-          {'mode': 'daily', 'questions': 235, 'correct': 160, 'wrong': 60, 'blank': 15},
-          {'mode': 'simulacro', 'questions': 300, 'correct': 200, 'wrong': 80, 'blank': 20},
-          {'mode': 'deck', 'questions': 105, 'correct': 70, 'wrong': 30, 'blank': 5},
+  Future<TopicHeatmapResponse> getTopicHeatmap(int subjectId, AnalyticsWindow window, AnalyticsMode mode) async =>
+      TopicHeatmapResponse.fromJson({
+        'subjectId': subjectId,
+        'topics': [
+          for (final (i, t) in const ['Valvulopatías', 'Arritmias', 'Insuficiencia cardiaca'].indexed)
+            {'topicId': 100 + i, 'name': t, 'correct': 8 + i * 3, 'wrong': 6 - i, 'blank': 1, 'total': 15 + i * 2, 'accuracy': 57.0 + i * 12},
         ],
       });
+
+  @override
+  Future<EffortResponse> getEffort(AnalyticsWindow window) async {
+    ventanasEsfuerzo.add(window);
+    return EffortResponse.fromJson({
+      'totals': {'questions': 640, 'correct': 430, 'wrong': 170, 'blank': 40, 'timeSpentSeconds': 28800},
+      'byMode': [
+        {'mode': 'daily', 'questions': 235, 'correct': 160, 'wrong': 60, 'blank': 15},
+        {'mode': 'simulacro', 'questions': 300, 'correct': 200, 'wrong': 80, 'blank': 20},
+        {'mode': 'deck', 'questions': 105, 'correct': 70, 'wrong': 30, 'blank': 5},
+      ],
+    });
+  }
 
   @override
   Future<SubjectHeatmapResponse> getSubjectHeatmap(AnalyticsWindow window, AnalyticsMode mode) async =>
@@ -253,10 +389,19 @@ Future<Montaje> montarVariantes(
   bool primerArranque = false,
   Map<String, Object> prefs = const {},
   ThemeData? tema,
+  bool? ordenNuevo,
+  bool? cabeceraCompacta,
 }) async {
   // Corta el diálogo de recordatorios antes de que llame al plugin de notificaciones (salvo cuando
   // se prueba justo ese primer arranque).
-  SharedPreferences.setMockInitialValues({if (!primerArranque) 'daily_reminder_prompted': true, ...prefs});
+  // La pista de los sobres de la D (la página se asoma sola la primera vez), ya vista: movería la
+  // pantalla a mitad de cualquier test. Los de los sobres la prueban a propósito.
+  SharedPreferences.setMockInitialValues({
+    if (!primerArranque) 'daily_reminder_prompted': true,
+    'seda.sobres.pista': true,
+    if (cabeceraCompacta != null) EstiloCabeceraSeda.clave: cabeceraCompacta,
+    ...prefs,
+  });
   tester.view.devicePixelRatio = 1.0;
   tester.view.physicalSize = tamano;
   addTearDown(tester.view.resetPhysicalSize);
@@ -292,11 +437,19 @@ Future<Montaje> montarVariantes(
   final resumenes = ResumenesApi(token: api.validToken, baseUrl: kBase, client: api.clienteConSesion);
   final actual = VarianteActual(variante, fija);
   late Tutoriales tutoriales;
+  // Como en main_variantes.dart: el tocadiscos y su estantería, con el disco de la D. Sin reproductor
+  // (no hay plugin nativo) y con una carpeta temporal en vez del disco del móvil.
+  final musicaSeda = MusicaSeda(actual, carga: const [], fondo: const ['audio/seda/fondo/Warm Drift.mp3']);
+  final carpetaMusica = Directory.systemTemp.createTempSync('musica_variantes');
+  // Como en main_variantes.dart: la cabecera de las herramientas de la D, leída antes de pintar.
+  final cabecera = EstiloCabeceraSeda();
+  await cabecera.cargar();
 
   await tester.pumpWidget(
     MultiProvider(
       providers: [
         ChangeNotifierProvider<VarianteActual>.value(value: actual),
+        ChangeNotifierProvider<EstiloCabeceraSeda>.value(value: cabecera),
         Provider<ApiService>.value(value: api),
         Provider<IaService>.value(value: ia),
         Provider<ResumenesApi>.value(value: resumenes),
@@ -330,22 +483,46 @@ Future<Montaje> montarVariantes(
             ),
         ),
         ChangeNotifierProvider(create: (_) => SettingsProvider()),
+        ChangeNotifierProvider(create: (_) => AlmacenMusica(directorio: () async => carpetaMusica)),
+        ChangeNotifierProvider(
+          create: (ctx) => BackgroundMusic(
+            ctx.read<SettingsProvider>(),
+            audio: false,
+            almacen: ctx.read<AlmacenMusica>(),
+            catalogo: musicaSeda.catalogo,
+          ),
+        ),
         ChangeNotifierProvider(create: (_) => SavedQuestionsProvider()),
         ChangeNotifierProvider(create: (_) => QuizProvider()),
         ChangeNotifierProvider(create: (_) => UserProvider()),
         ChangeNotifierProvider(create: (_) => FocusProvider()),
       ],
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: tema ?? AppTheme.lightTheme,
-        home: const ArmazonVariantes(),
-        builder: (context, child) => Stack(
-          textDirection: TextDirection.ltr,
-          children: [
-            child ?? const SizedBox(),
-            const Positioned.fill(child: CelebracionLogros()),
-            const Positioned.fill(child: TutorialOverlay()),
-          ],
+      // Como en main_variantes.dart: el orden nuevo de Studio, su cabecera compacta y el MedGuess
+      // para el móvil, solo con la D.
+      child: ListenableBuilder(
+        listenable: Listenable.merge([actual, cabecera]),
+        builder: (context, app) => OrdenNuevo(
+          activo: ordenNuevo ?? actual.valor == Variante.d,
+          child: CabeceraCompacta(
+            activo: actual.valor == Variante.d && cabecera.compacta,
+            child: MedGuessAlternativo(
+              pantalla: actual.valor == Variante.d ? medGuessSeda : null,
+              child: SelectorMazosNuevo(activo: actual.valor == Variante.d, child: app!),
+            ),
+          ),
+        ),
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: tema ?? AppTheme.lightTheme,
+          home: const ArmazonVariantes(),
+          builder: (context, child) => Stack(
+            textDirection: TextDirection.ltr,
+            children: [
+              child ?? const SizedBox(),
+              const Positioned.fill(child: CelebracionLogros()),
+              const Positioned.fill(child: TutorialOverlay()),
+            ],
+          ),
         ),
       ),
     ),

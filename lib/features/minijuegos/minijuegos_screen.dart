@@ -5,6 +5,8 @@
 
 import 'package:flutter/material.dart';
 
+import '../../core/diseno/orden_nuevo.dart';
+import '../../core/diseno/piezas_orden.dart';
 import '../../core/models/gramswipe_datos.dart';
 import '../../core/responsive/adaptive_grid.dart';
 import '../../core/responsive/breakpoints.dart';
@@ -23,9 +25,16 @@ class MinijuegosScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Orden nuevo (core/diseno/orden_nuevo.dart): el título una vez, en la cabecera, y las tarjetas
+    // en su sitio desde el principio, sin entrada escalonada.
+    final nuevo = OrdenNuevo.de(context);
+    // Con la cabecera compacta (core/diseno/cabecera_compacta.dart), el título va en la barra.
+    final enBarra = cabeceraEnBarra(context);
+    Widget entrada(int ms, Widget hijo) =>
+        nuevo ? hijo : SlideFadeIn(delay: Duration(milliseconds: ms), beginOffset: const Offset(0, 0.12), child: hijo);
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(title: const Text('Minijuegos')),
+      appBar: enBarra ? barraOrden(titulo: 'Minijuegos') : AppBar(title: nuevo ? null : const Text('Minijuegos')),
       body: SafeArea(
         top: false,
         child: ListView(
@@ -37,6 +46,9 @@ class MinijuegosScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (nuevo)
+                      CabeceraOrden(titulo: 'Minijuegos', frase: 'Repasa jugando, en los huecos entre sesiones.', enBarra: enBarra)
+                    else ...[
                     const Text(
                       'Minijuegos',
                       style: TextStyle(color: kInk, fontSize: 26, fontWeight: FontWeight.w900, letterSpacing: -0.5),
@@ -47,14 +59,14 @@ class MinijuegosScreen extends StatelessWidget {
                       style: TextStyle(color: kMuted, fontSize: 14, height: 1.4),
                     ),
                     const SizedBox(height: 20),
+                    ],
                     AdaptiveGrid(
                       targetItemWidth: 400,
                       maxColumns: 2,
                       children: [
-                        SlideFadeIn(
-                          delay: const Duration(milliseconds: 80),
-                          beginOffset: const Offset(0, 0.12),
-                          child: _TarjetaJuego(
+                        entrada(
+                          80,
+                          _TarjetaJuego(
                             titulo: 'GramSwipe',
                             texto: 'Clasifica antibióticos por su espectro de cobertura deslizando la tarjeta '
                                 'en la dirección correcta.',
@@ -65,10 +77,9 @@ class MinijuegosScreen extends StatelessWidget {
                             onTap: () => _abrir(context, const GramSwipeScreen()),
                           ),
                         ),
-                        SlideFadeIn(
-                          delay: const Duration(milliseconds: 140),
-                          beginOffset: const Offset(0, 0.12),
-                          child: _TarjetaJuego(
+                        entrada(
+                          140,
+                          _TarjetaJuego(
                             titulo: 'MedGuess',
                             texto: 'El reto médico del día: destapa el término oculto con palabras de 5 letras.',
                             etiqueta: 'Reto diario',

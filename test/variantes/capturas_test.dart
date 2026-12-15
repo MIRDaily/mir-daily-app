@@ -22,10 +22,12 @@ import 'package:mirdaily_app/core/theme/app_theme.dart';
 import 'package:mirdaily_app/features/splash/intro_music.dart';
 import 'package:mirdaily_app/features/splash/loading_screen.dart';
 import 'package:mirdaily_app/variantes/d_seda/carga_seda.dart';
+import 'package:mirdaily_app/variantes/d_seda/perfil/estilo_perfil_seda.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mirdaily_app/features/electros/electros_hub_screen.dart';
 import 'package:mirdaily_app/variantes/c_hoy/tema_hoy.dart';
+import 'package:mirdaily_app/variantes/d_seda/tema_seda.dart' show relojSeda;
 import 'package:mirdaily_app/variantes/comun/destinos.dart';
 import 'package:mirdaily_app/variantes/comun/secciones.dart';
 import 'package:mirdaily_app/variantes/comun/variante.dart';
@@ -70,14 +72,19 @@ void main() {
   setUpAll(cargarFuentes);
   setUp(() {
     relojHoy = () => DateTime(2026, 11, 22, 10);
+    relojSeda = () => DateTime(2026, 11, 22, 10);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('dexterous.com/flutter/local_notifications'), (call) async => null);
   });
-  tearDown(() => relojHoy = DateTime.now);
+  tearDown(() {
+    relojHoy = DateTime.now;
+    relojSeda = DateTime.now;
+  });
 
   for (final v in Variante.values) {
     testWidgets('capturas de la ${v.letra}', (tester) async {
-      await montarVariantes(tester, variante: v, tema: _temaComoEnElMovil());
+      // La D_5 sigue siendo el Perfil de siempre; el Retrato y Capas tienen sus capturas en perfil_seda_test.
+      await montarVariantes(tester, variante: v, tema: _temaComoEnElMovil(), prefs: {EstiloPerfilSeda.clave: 'siempre'});
       await bombear(tester, 10);
       await _foto(tester, '${v.letra}_1_inicio');
 

@@ -24,6 +24,7 @@ import '../../features/quiz/widgets/pack_style_selector.dart';
 import '../../features/tutorial/ajustes_tutoriales.dart';
 import '../../features/tutorial/tutoriales_controller.dart';
 import '../../shared/sticker/sticker.dart';
+import '../d_seda/bienvenida_seda.dart';
 import 'destinos.dart';
 import 'selector_variantes.dart';
 import 'variante.dart';
@@ -372,6 +373,28 @@ Future<void> abrirEditorDatos(BuildContext context) async {
 void abrirRehacerPerfil(BuildContext context) {
   final auth = context.read<AuthProvider>();
   final navegador = Navigator.of(context, rootNavigator: true);
+  // La D rehace el perfil con su propia bienvenida (en modo edición), que entra fundiéndose.
+  if (Provider.of<VarianteActual?>(context, listen: false)?.valor == Variante.d) {
+    navegador.push(PageRouteBuilder<void>(
+      transitionDuration: const Duration(milliseconds: 420),
+      reverseTransitionDuration: const Duration(milliseconds: 300),
+      pageBuilder: (_, __, ___) => BienvenidaSeda(
+        edicion: true,
+        onFinished: () {
+          if (navegador.canPop()) navegador.pop();
+          auth.refreshProfile();
+        },
+        onSkip: () {
+          if (navegador.canPop()) navegador.pop();
+        },
+      ),
+      transitionsBuilder: (_, a, __, hijo) => FadeTransition(
+        opacity: CurvedAnimation(parent: a, curve: Curves.easeOut),
+        child: ScaleTransition(scale: Tween(begin: 0.97, end: 1.0).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)), child: hijo),
+      ),
+    ));
+    return;
+  }
   navegador.push(MaterialPageRoute(
     fullscreenDialog: true,
     builder: (_) => OnboardingScreen(

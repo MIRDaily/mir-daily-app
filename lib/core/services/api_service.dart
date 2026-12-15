@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -10,6 +9,8 @@ import '../models/flashcards.dart';
 import '../models/mazos_extra.dart';
 import '../models/progreso_semana.dart';
 import '../models/simulacro_a_medida.dart';
+import '../models/simulacro_examen.dart';
+import '../models/simulacro_tirada.dart';
 import '../models/models.dart';
 import '../models/progress.dart';
 import 'auth_service.dart';
@@ -20,10 +21,18 @@ class ApiException implements Exception {
   final String message;
   final bool alreadyCompleted;
 
+  /// El `code` que mandan los errores de uso del simulacro (`stale_turn`, `active_exists`, `closed`...).
+  final String? code;
+
+  /// El cuerpo entero del error, por si lleva más (`active` en `active_exists`).
+  final Map<String, dynamic>? data;
+
   const ApiException(
     this.statusCode,
     this.message, {
     this.alreadyCompleted = false,
+    this.code,
+    this.data,
   });
 
   @override
@@ -168,6 +177,8 @@ class ApiService {
       res.statusCode,
       (json['error'] ?? 'Error del servidor (${res.statusCode})').toString(),
       alreadyCompleted: (json['alreadyCompleted'] ?? false) as bool,
+      code: json['code'] is String ? json['code'] as String : null,
+      data: json,
     );
   }
 
@@ -374,6 +385,44 @@ class ApiService {
     );
   }
 
+  /// En qué mazos está [questionId]: deckId -> itemId (GET /api/studio/decks/membership). Solo la
+  /// pertenencia, sin la lista de mazos, que el selector nuevo ya tiene; de los mismos mazos que
+  /// ofrece (de preguntas, fuera de la papelera y sin el de fallos).
+  Future<Map<String, String>> getDeckMembership(String questionId) async {
+    final json = await _request(
+      'GET',
+      '/api/studio/decks/membership?questionId=${Uri.encodeQueryComponent(questionId)}',
+    );
+    return _pertenencia(json['items']);
+  }
+
+  /// Lo mismo para muchas preguntas de una vez (POST /api/studio/decks/membership/batch, como
+  /// mucho [maxPreguntasPorLote]): questionId -> (deckId -> itemId). Las que no están en ningún
+  /// mazo no vienen.
+  Future<Map<String, Map<String, String>>> getDeckMembershipBatch(List<String> questionIds) async {
+    if (questionIds.isEmpty) return const {};
+    final json = await _request(
+      'POST',
+      '/api/studio/decks/membership/batch',
+      body: {'questionIds': questionIds},
+    );
+    final items = json['items'];
+    if (items is! Map) return const {};
+    return {
+      for (final e in items.entries) e.key.toString(): _pertenencia(e.value),
+    };
+  }
+
+  /// Tope del lote de pertenencia (`MAX_PREGUNTAS_POR_LOTE` del backend; un MIR son 210).
+  static const int maxPreguntasPorLote = 250;
+
+  static Map<String, String> _pertenencia(Object? crudo) => crudo is Map
+      ? {
+          for (final e in crudo.entries)
+            if (e.value != null) e.key.toString(): e.value.toString(),
+        }
+      : const {};
+
   Future<StatsSummary> getStatsSummary() async {
     final json = await _request('GET', '/api/stats/summary');
     return StatsSummary.fromJson(json);
@@ -543,6 +592,14 @@ class ApiService {
 
   Future<void> createDeck(String name) async {
     await _request('POST', '/api/studio/decks', body: {'name': name.trim()});
+  }
+
+  /// Como [createDeck], pero devuelve el mazo creado (el backend lo manda en `deck`), para meterlo
+  /// en una lista sin volver a pedirla. Null si la respuesta no lo trae.
+  Future<Deck?> crearMazo(String name) async {
+    final json = await _request('POST', '/api/studio/decks', body: {'name': name.trim()});
+    final deck = json['deck'];
+    return deck is Map ? Deck.fromJson(Map<String, dynamic>.from(deck)) : null;
   }
 
   /// Tope de la bio de un mazo. Lo fija el backend
@@ -737,26 +794,6 @@ class ApiService {
         .toList();
   }
 
-  /// Genera las preguntas del simulacro (sin respuesta correcta).
-  Future<List<SimQuestion>> getSimulacroQuestions({
-    required List<int> subjectIds,
-    required List<int> topicIds,
-    required int count,
-  }) async {
-    final json = await _request(
-      'POST',
-      '/api/simulacro/questions',
-      body: {
-        'subjectIds': subjectIds,
-        'topicIds': topicIds,
-        'count': count,
-      },
-    );
-    return ((json['questions'] ?? []) as List)
-        .map((e) => SimQuestion.fromJson(e as Map<String, dynamic>))
-        .toList();
-  }
-
   /// «Simulacro a tu medida»: el servidor elige [count] preguntas (10-40, por defecto 30) de los
   /// temas en que peor vas y manda el desglose por asignatura. Sin señal suficiente, `insufficient`.
   Future<PlanAMedida> getSimulacroAMedida({int count = 30}) async =>
@@ -764,12 +801,12 @@ class ApiService {
 
   /// Corrige en el servidor y revela la opción correcta + explicación.
   ///
-  /// Si se pasa [sessionId] (uuid, el mismo en toda la sesión de simulacro), el
-  /// backend registra cada respuesta en user_responses de forma idempotente, de
-  /// modo que los simulacros cuenten como preguntas hechas por el usuario.
+  /// [sessionId] y [turn] son los de la tirada que devolvió [empezarSimulacro]: el servidor solo corrige
+  /// preguntas de esa tirada, y solo si el turno es el vigente.
   Future<List<SimResult>> checkSimulacro(
     List<Map<String, dynamic>> answers, {
     String? sessionId,
+    int? turn,
   }) async {
     if (answers.isEmpty) return [];
     final json = await _request(
@@ -778,6 +815,7 @@ class ApiService {
       body: {
         'answers': answers,
         if (sessionId != null) 'sessionId': sessionId,
+        if (turn != null) 'turn': turn,
       },
     );
     return ((json['results'] ?? []) as List)
@@ -785,56 +823,116 @@ class ApiService {
         .toList();
   }
 
-  /// Genera las preguntas con el reparto ponderado por peso en el MIR.
-  ///
-  /// El endpoint solo admite un total y una lista de asignaturas, no cuotas
-  /// por asignatura, así que la composición se hace aquí: una petición por
-  /// asignatura con su cuota, en paralelo, y luego se baraja la unión — si no,
-  /// las preguntas saldrían agrupadas por asignatura.
-  ///
-  /// Es la misma estrategia que usa la web en `fetchSimulacroQuestions`.
-  Future<List<SimQuestion>> getSimulacroQuestionsWeighted(
-    List<MirAllocation> allocations,
-  ) async {
-    final wanted = allocations.where((a) => a.count > 0).toList();
-    if (wanted.isEmpty) return [];
+  // ---- Simulacro con tirada en el servidor (tanda 16) ----
 
-    final batches = await Future.wait([
-      for (final a in wanted)
-        getSimulacroQuestions(
-          subjectIds: [a.subjectId],
-          topicIds: const [],
-          count: a.count,
-          // Que falle una asignatura no debe tumbar el simulacro entero.
-        ).catchError((_) => <SimQuestion>[]),
-    ]);
-
-    final all = [for (final batch in batches) ...batch];
-    all.shuffle(Random());
-    return all;
+  /// Sortea y guarda el simulacro en el servidor. El sorteo es suyo: se le dice qué se quiere
+  /// (asignaturas y temas con un total, o un reparto por asignatura con [weights], o una tanda de
+  /// «a tu medida» ya preparada con [prepared]). [replace] descarta el que hubiera a medias.
+  Future<SimTirada> empezarSimulacro({
+    required String mode,
+    required bool showSubject,
+    List<int> subjectIds = const [],
+    List<int> topicIds = const [],
+    int? count,
+    List<MirAllocation>? weights,
+    String? prepared,
+    bool replace = false,
+  }) async {
+    final json = await _request('POST', '/api/simulacro/start', body: {
+      'mode': mode,
+      'showSubject': showSubject,
+      if (prepared != null)
+        'prepared': prepared
+      else if (weights != null && weights.isNotEmpty)
+        'weights': [
+          for (final a in weights.where((a) => a.count > 0)) {'subjectId': a.subjectId, 'count': a.count}
+        ]
+      else ...{
+        'subjectIds': subjectIds,
+        'topicIds': topicIds,
+        if (count != null) 'count': count,
+      },
+      if (replace) 'replace': true,
+    });
+    return SimTirada.fromJson(json);
   }
 
-  /// Cierra la sesión de simulacro para que entre en el historial.
-  ///
-  /// El backend cuenta las respuestas realmente persistidas (no lo que diga
-  /// el cliente) y solo guarda la fila si son >=50, así que es idempotente y
-  /// "best-effort": si falla, el usuario ve sus resultados igual.
-  Future<void> finishSimulacro(String sessionId, String mode) async {
-    await _request(
-      'POST',
-      '/api/simulacro/finish',
-      body: {'sessionId': sessionId, 'mode': mode},
+  /// Empieza un examen: 210 preguntas con el reparto del MIR y 4 h 30 que no se paran. Lo demás (corrección al
+  /// final, sin asignatura ni año) lo pone el servidor.
+  Future<SimTirada> empezarExamen({bool replace = false}) async => SimTirada.fromJson(await _request(
+        'POST',
+        '/api/simulacro/start',
+        body: {'exam': true, if (replace) 'replace': true},
+      ));
+
+  /// El simulacro que se dejó a medias (null si no hay) y, si un examen se quedó sin tiempo en las últimas 48 h,
+  /// cuál fue.
+  Future<({SimActivo? activo, ExamenSinTiempo? sinTiempo})> simulacroActivo() async {
+    final json = await _request('GET', '/api/simulacro/active');
+    final a = json['active'], t = json['timedOut'];
+    return (
+      activo: a is Map ? SimActivo.fromJson(Map<String, dynamic>.from(a)) : null,
+      sinTiempo: t is Map ? ExamenSinTiempo.fromJson(Map<String, dynamic>.from(t)) : null,
     );
   }
 
-  /// Historial de simulacros guardados (los completados con >=50 preguntas).
+  /// Lo continúa aquí: sube el turno (el otro sitio, si lo hay, queda viejo) y lo devuelve entero.
+  Future<SimTirada> reanudarSimulacro(String sessionId) async {
+    final json = await _request('POST', '/api/simulacro/resume', body: {'sessionId': sessionId});
+    return SimTirada.fromJson(json);
+  }
+
+  /// Guarda el borrador: respuestas, dónde vas, cuánto llevas y las marcas. No corrige. En un examen devuelve los
+  /// segundos que quedan según el servidor, para poner en hora el reloj.
+  Future<int?> guardarBorradorSimulacro({
+    required String sessionId,
+    required int turn,
+    required List<Map<String, dynamic>> answers,
+    required int position,
+    required int elapsedSeconds,
+    required List<int> flaggedQuestionIds,
+  }) async {
+    final json = await _request('POST', '/api/simulacro/answers', body: {
+      'sessionId': sessionId,
+      'turn': turn,
+      'answers': answers,
+      'position': position,
+      'elapsedSeconds': elapsedSeconds,
+      'flaggedQuestionIds': flaggedQuestionIds,
+    });
+    return (json['remainingSeconds'] as num?)?.toInt();
+  }
+
+  /// Termina el simulacro y trae la corrección entera. Con [abandoned] lo descarta (sin historial).
+  Future<SimCierre> terminarSimulacro({
+    required String sessionId,
+    required int turn,
+    required List<Map<String, dynamic>> answers,
+    required int elapsedSeconds,
+    required List<int> flaggedQuestionIds,
+    bool abandoned = false,
+  }) async {
+    final json = await _request('POST', '/api/simulacro/finish', body: {
+      'sessionId': sessionId,
+      'turn': turn,
+      'answers': answers,
+      'elapsedSeconds': elapsedSeconds,
+      'flaggedQuestionIds': flaggedQuestionIds,
+      if (abandoned) 'abandoned': true,
+    });
+    return SimCierre.fromJson(json);
+  }
+
+  /// Historial de simulacros guardados (los completados con >=50 preguntas) o, con [soloExamenes], los del modo
+  /// examen.
   Future<List<SimSession>> getSimulacroHistory({
     int limit = 20,
     int offset = 0,
+    bool soloExamenes = false,
   }) async {
     final json = await _request(
       'GET',
-      '/api/simulacro/history?limit=$limit&offset=$offset',
+      '/api/simulacro/history?limit=$limit&offset=$offset${soloExamenes ? '&scope=exam' : ''}',
     );
     return ((json['sessions'] ?? []) as List)
         .map((e) => SimSession.fromJson(e as Map<String, dynamic>))
@@ -866,10 +964,11 @@ class ApiService {
     final questions = ((json['questions'] ?? []) as List)
         .map((e) => SimQuestion.fromJson(e as Map<String, dynamic>))
         .toList();
-    final answers = ((json['answers'] ?? []) as List)
-        .map((e) => e is num ? e.toInt() : null)
-        .cast<int?>()
-        .toList();
+    // Cada respuesta es { selectedIndex, blank, timeSpent }. -1 = en blanco, como en el test.
+    final answers = [
+      for (final e in (json['answers'] ?? []) as List)
+        e is Map && e['selectedIndex'] is num ? (e['selectedIndex'] as num).toInt() : -1
+    ];
     final results = ((json['results'] ?? []) as List)
         .map((e) => e == null
             ? null
@@ -904,6 +1003,50 @@ class ApiService {
       if (description != null && description.trim().isNotEmpty)
         'description': description.trim(),
     });
+  }
+
+  /// Crea un grupo y devuelve su id (lo de la IA se guarda en él justo después).
+  Future<String> crearGrupoFlash(String name) async {
+    final json = await _request('POST', '/api/studio/flashcard-decks', body: {'name': name.trim()});
+    final deck = json['deck'];
+    final id = deck is Map ? deck['id'] : null;
+    if (id == null) throw const ApiException(500, 'No se pudo crear el grupo');
+    return '$id';
+  }
+
+  /// Guarda tarjetas de golpe (POST …/cards/bulk), en tandas de 150 como la web. El servidor quita
+  /// las repetidas y devuelve las creadas con su `itemId` (para poder revisarlas después).
+  Future<({int creadas, int repetidas, List<({String itemId, String flashcardId, String front})> tarjetas})> guardarTarjetasBulk(
+    String deckId,
+    List<Map<String, dynamic>> cards, {
+    bool aiGenerated = true,
+    void Function(int hechas, int total)? onProgreso,
+  }) async {
+    const tanda = 150;
+    var creadas = 0;
+    var repetidas = 0;
+    final out = <({String itemId, String flashcardId, String front})>[];
+    for (var i = 0; i < cards.length; i += tanda) {
+      final trozo = cards.sublist(i, i + tanda > cards.length ? cards.length : i + tanda);
+      final Map<String, dynamic> json;
+      try {
+        json = await _request('POST', '/api/studio/flashcard-decks/$deckId/cards/bulk', body: {
+          'cards': trozo,
+          if (aiGenerated) 'aiGenerated': true,
+        });
+      } on ApiException catch (e) {
+        throw ApiException(e.statusCode, creadas > 0 ? '${e.message}. Se guardaron $creadas antes del error.' : e.message);
+      }
+      creadas += json['created'] is num ? (json['created'] as num).toInt() : 0;
+      repetidas += json['duplicates'] is num ? (json['duplicates'] as num).toInt() : 0;
+      for (final c in (json['cards'] is List ? json['cards'] as List : const [])) {
+        if (c is Map && c['itemId'] != null && c['flashcardId'] != null) {
+          out.add((itemId: '${c['itemId']}', flashcardId: '${c['flashcardId']}', front: '${c['front'] ?? ''}'));
+        }
+      }
+      onProgreso?.call(i + trozo.length, cards.length);
+    }
+    return (creadas: creadas, repetidas: repetidas, tarjetas: out);
   }
 
   Future<void> updateFlashDeck(

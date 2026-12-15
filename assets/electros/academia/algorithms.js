@@ -11,7 +11,7 @@ export const TREES = {
   /* ─── Taquicardias · QRS ESTRECHO (< 0,12 s) ──────────────────────── */
   taqui_narrow: {
     id: 'taqui_narrow', title: 'Taquicardia de QRS estrecho', root: 'q_nr0',
-    intro: 'Primera pregunta ya contestada: el QRS es estrecho (< 0,12 s), así que el origen es supraventricular. Ahora decide si el ritmo es regular o irregular y afina con la actividad auricular.',
+    intro: 'QRS estrecho (< 0,12 s): origen supraventricular. Ahora, ¿regular o irregular? y ¿qué actividad auricular hay?',
     nodes: {
       q_nr0: { q: '¿El ritmo es regular o irregular?', options: [
         { label: 'Regular', go: 'q_nr' },
@@ -51,7 +51,7 @@ export const TREES = {
   /* ─── Taquicardias · QRS ANCHO (≥ 0,12 s) ─────────────────────────── */
   taqui_wide: {
     id: 'taqui_wide', title: 'Taquicardia de QRS ancho', root: 'q_wr0',
-    intro: 'Primera pregunta ya contestada: el QRS es ancho (≥ 0,12 s). Regla de oro: trátala como taquicardia ventricular hasta demostrar lo contrario. Aun así, ¿regular o irregular? y algún dato clínico ayudan a afinar.',
+    intro: 'QRS ancho (≥ 0,12 s): trátala como TV hasta demostrar lo contrario. ¿Regular o irregular? y la clínica afinan.',
     nodes: {
       q_wr0: { q: '¿El ritmo es regular o irregular?', options: [
         { label: 'Regular', go: 'q_wr' },
@@ -83,7 +83,7 @@ export const TREES = {
   /* ─── Bradicardias y bloqueos (FC < 60 o pausas) ──────────────────── */
   bradi: {
     id: 'bradi', title: 'Algoritmo de las bradicardias', root: 'q1',
-    intro: 'Ante una bradicardia, comprueba primero si la relación entre P y QRS es normal. Si lo es, es una bradicardia sinusal; si no, busca dónde se rompe la conducción AV.',
+    intro: 'Primero: ¿cada P conduce con un PR normal? Si sí, es sinusal; si no, busca dónde se rompe la conducción AV.',
     nodes: {
       q1: { q: '1) ¿Cada P conduce con un PR normal y constante?', options: [
         { label: 'Sí: todo sinusal, solo que lento (< 60)', go: 'l_brady' },

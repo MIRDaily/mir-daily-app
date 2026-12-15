@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/models/models.dart';
+import '../../core/models/simulacro_examen.dart';
 import '../../core/responsive/breakpoints.dart';
 import '../../core/responsive/master_detail_scaffold.dart';
 import '../../core/services/api_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/sticker/sticker.dart';
 import 'simulacro_screen.dart';
+import 'widgets/correccion.dart';
 
 /// Historial de simulacros.
 ///
@@ -33,6 +35,12 @@ class _SimulacroHistorialScreenState extends State<SimulacroHistorialScreen> {
   bool _hasMore = false;
   String? _error;
 
+  /// Pestaña «Exámenes»: solo los del modo examen, con la evolución de las netas.
+  bool _soloExamenes = false;
+
+  /// Cambiar de pestaña a media carga: la respuesta de la otra llega tarde y se tira.
+  int _peticion = 0;
+
   /// Sesión abierta en el panel derecho, en maestro-detalle (tablet grande).
   SimSession? _selectedSession;
 
@@ -47,22 +55,31 @@ class _SimulacroHistorialScreenState extends State<SimulacroHistorialScreen> {
     _load();
   }
 
+  void _verPestana(bool examenes) {
+    if (examenes == _soloExamenes) return;
+    _soloExamenes = examenes;
+    _load();
+  }
+
   Future<void> _load() async {
+    final mia = ++_peticion;
     setState(() {
       _loading = true;
+      _loadingMore = false;
       _error = null;
     });
     try {
       final now = DateTime.now();
-      // Un año natural hacia atrás, que es lo que pinta el mapa de calor.
+      // Un año natural hacia atrás, que es lo que pinta el mapa de calor (solo en «Todos»).
       final results = await Future.wait([
-        _api.getSimulacroHistory(limit: _pageSize + 1),
-        _api.getSimulacroCalendar(
-          from: DateTime(now.year - 1, now.month, now.day),
-          to: now,
-        ),
+        _api.getSimulacroHistory(limit: _pageSize + 1, soloExamenes: _soloExamenes),
+        if (!_soloExamenes)
+          _api.getSimulacroCalendar(
+            from: DateTime(now.year - 1, now.month, now.day),
+            to: now,
+          ),
       ]);
-      if (!mounted) return;
+      if (!mounted || mia != _peticion) return;
       // Se pide una de más para saber si hay página siguiente sin un COUNT
       // aparte; esa sobrante no se pinta.
       final page = results[0] as List<SimSession>;
@@ -71,11 +88,11 @@ class _SimulacroHistorialScreenState extends State<SimulacroHistorialScreen> {
           ..clear()
           ..addAll(page.take(_pageSize));
         _hasMore = page.length > _pageSize;
-        _calendar = results[1] as List<SimCalendarDay>;
+        if (results.length > 1) _calendar = results[1] as List<SimCalendarDay>;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || mia != _peticion) return;
       setState(() {
         _error = e is ApiException
             ? e.message
@@ -87,20 +104,22 @@ class _SimulacroHistorialScreenState extends State<SimulacroHistorialScreen> {
 
   Future<void> _loadMore() async {
     if (_loadingMore || !_hasMore) return;
+    final mia = _peticion;
     setState(() => _loadingMore = true);
     try {
       final page = await _api.getSimulacroHistory(
         limit: _pageSize + 1,
         offset: _sessions.length,
+        soloExamenes: _soloExamenes,
       );
-      if (!mounted) return;
+      if (!mounted || mia != _peticion) return;
       setState(() {
         _sessions.addAll(page.take(_pageSize));
         _hasMore = page.length > _pageSize;
         _loadingMore = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || mia != _peticion) return;
       setState(() => _loadingMore = false);
     }
   }
@@ -111,7 +130,7 @@ class _SimulacroHistorialScreenState extends State<SimulacroHistorialScreen> {
       return;
     }
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => _SimReviewScreen(session: session)),
+      MaterialPageRoute(builder: (_) => RepasoSimulacroScreen(session: session)),
     );
   }
 
@@ -144,7 +163,7 @@ class _SimulacroHistorialScreenState extends State<SimulacroHistorialScreen> {
                         subtitle:
                             'Selecciona uno de la lista para repasar su corrección.',
                       )
-                    : _SimReviewScreen(
+                    : RepasoSimulacroScreen(
                         key: ValueKey(_selectedSession!.id),
                         session: _selectedSession!,
                         onClose: () => setState(() {
@@ -177,20 +196,28 @@ class _SimulacroHistorialScreenState extends State<SimulacroHistorialScreen> {
             subtitle: 'Repasa la corrección de los simulacros que terminaste.',
             accent: Color(0xFF6E8E6B),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
+          _Pestanas(examenes: _soloExamenes, onCambio: _verPestana),
+          const SizedBox(height: 22),
           if (_loading) ...[
             const _HistorialSkeleton(),
           ] else if (_error != null) ...[
             _ErrorBox(message: _error!, onRetry: _load),
           ] else ...[
-            if (_calendar.isNotEmpty) ...[
+            if (_soloExamenes && _sessions.where((s) => s.netas != null).length > 1) ...[
+              const SectionLabel('Evolución'),
+              EvolucionNetas(examenes: _sessions),
+              const SizedBox(height: 24),
+            ],
+            if (!_soloExamenes && _calendar.isNotEmpty) ...[
               const SectionLabel('Calendario'),
               _CalendarHeatmap(days: _calendar),
               const SizedBox(height: 24),
             ],
-            SectionLabel('Simulacros guardados (${_sessions.length})'),
+            if (_sessions.isNotEmpty || !_soloExamenes)
+              SectionLabel('${_soloExamenes ? 'Exámenes' : 'Guardados'} (${_sessions.length})'),
             if (_sessions.isEmpty)
-              const _EmptyHistorial()
+              _EmptyHistorial(examenes: _soloExamenes)
             else ...[
               for (final s in _sessions)
                 _SessionCard(
@@ -215,7 +242,59 @@ class _SimulacroHistorialScreenState extends State<SimulacroHistorialScreen> {
   }
 }
 
-/// Ficha de un simulacro guardado: cuándo fue, cómo salió y de qué iba.
+/// «Todos» y «Exámenes».
+class _Pestanas extends StatelessWidget {
+  final bool examenes;
+  final ValueChanged<bool> onCambio;
+
+  const _Pestanas({required this.examenes, required this.onCambio});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: kHairline, width: 1.5),
+      ),
+      child: Row(children: [_una('Todos', false), _una('Exámenes', true)]),
+    );
+  }
+
+  Widget _una(String texto, bool valor) {
+    final activa = examenes == valor;
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: activa,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onCambio(valor),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: activa ? AppColors.primary.withValues(alpha: 0.22) : Colors.transparent,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              texto,
+              style: TextStyle(
+                color: activa ? kInk : AppColors.textSecondary,
+                fontWeight: FontWeight.w800,
+                fontSize: 14,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Ficha de un simulacro guardado: cuándo fue, cómo salió y de qué iba. En un examen mandan las netas.
 class _SessionCard extends StatelessWidget {
   final SimSession session;
   final VoidCallback onTap;
@@ -244,7 +323,7 @@ class _SessionCard extends StatelessWidget {
   }
 
   String get _duration {
-    final s = session.timeSpentSeconds;
+    final s = session.duracionSegundos;
     if (s <= 0) return '—';
     final m = s ~/ 60;
     if (m < 60) return '$m min';
@@ -254,6 +333,7 @@ class _SessionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pct = (session.accuracy * 100).round();
+    final conNota = session.esExamen && session.nota != null;
     // El mismo degradado pastel que el mapa de calor de la web: rojo suave
     // abajo, verde suave arriba.
     final tone = Color.lerp(
@@ -283,13 +363,26 @@ class _SessionCard extends StatelessWidget {
               border: Border.all(color: kInk, width: 2),
               boxShadow: inkShadow(3),
             ),
-            child: Text(
-              '$pct%',
-              style: const TextStyle(
-                color: kInk,
-                fontWeight: FontWeight.w900,
-                fontSize: 15,
-              ),
+            // En un examen, la nota: las netas van al lado.
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  conNota ? formatoNota(session.nota!) : '$pct%',
+                  textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2),
+                  style: const TextStyle(
+                    color: kInk,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 15,
+                  ),
+                ),
+                if (conNota)
+                  const Text(
+                    'nota',
+                    textScaler: TextScaler.noScaling,
+                    style: TextStyle(color: kInk, fontWeight: FontWeight.w600, fontSize: 10.5, height: 1.1),
+                  ),
+              ],
             ),
           ),
           const SizedBox(width: 14),
@@ -298,7 +391,9 @@ class _SessionCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${session.correctCount} de ${session.totalQuestions} aciertos',
+                  session.esExamen && session.netas != null
+                      ? '${formatoNetas(session.netas!)} netas'
+                      : '${session.correctCount} de ${session.totalQuestions} aciertos',
                   style: const TextStyle(
                     color: kInk,
                     fontWeight: FontWeight.w900,
@@ -319,13 +414,16 @@ class _SessionCard extends StatelessWidget {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
+                    if (session.esExamen)
+                      const DocChip(label: 'Examen', icon: Icons.timer_rounded, tone: DocTone.ink),
                     DocChip(
                       label: _duration,
                       icon: Icons.schedule_rounded,
                     ),
                     if (session.blankCount > 0)
                       DocChip(label: '${session.blankCount} en blanco'),
-                    if (session.subjects.isNotEmpty)
+                    // Un examen lleva siempre todas: decirlo no aporta.
+                    if (session.subjects.isNotEmpty && !session.esExamen)
                       DocChip(
                         label: session.subjects.length == 1
                             ? session.subjects.first
@@ -461,7 +559,7 @@ class _CalendarHeatmap extends StatelessWidget {
 
 /// Repaso de un simulacro pasado: reutiliza la rejilla de la fase de
 /// resultados, que es exactamente lo que hace la web.
-class _SimReviewScreen extends StatefulWidget {
+class RepasoSimulacroScreen extends StatefulWidget {
   final SimSession session;
 
   /// Cuando no es null, esta pantalla está embebida en el panel derecho de
@@ -470,13 +568,13 @@ class _SimReviewScreen extends StatefulWidget {
   /// pop (aquí no hay ninguna ruta propia que cerrar).
   final VoidCallback? onClose;
 
-  const _SimReviewScreen({super.key, required this.session, this.onClose});
+  const RepasoSimulacroScreen({super.key, required this.session, this.onClose});
 
   @override
-  State<_SimReviewScreen> createState() => _SimReviewScreenState();
+  State<RepasoSimulacroScreen> createState() => _RepasoSimulacroScreenState();
 }
 
-class _SimReviewScreenState extends State<_SimReviewScreen> {
+class _RepasoSimulacroScreenState extends State<RepasoSimulacroScreen> {
   SimHistoryDetail? _detail;
   String? _error;
   bool _loading = true;
@@ -538,6 +636,16 @@ class _SimReviewScreenState extends State<_SimReviewScreen> {
                     questions: _detail!.questions,
                     answers: _detail!.answers,
                     results: _detail!.results,
+                    resumen: widget.session.netas == null
+                        ? null
+                        : ResumenSimulacro(
+                            examen: widget.session.esExamen,
+                            sinTiempo: widget.session.esExamen && widget.session.duracionSegundos >= kSegundosExamen,
+                            netas: widget.session.netas,
+                            nota: widget.session.nota,
+                            puntuables: widget.session.totalQuestions,
+                            segundos: widget.session.esExamen ? widget.session.duracionSegundos : null,
+                          ),
                     eyebrow: 'SIMULACRO GUARDADO',
                     restartLabel: 'Volver al historial',
                     restartIcon: Icons.arrow_back_rounded,
@@ -550,7 +658,9 @@ class _SimReviewScreenState extends State<_SimReviewScreen> {
 }
 
 class _EmptyHistorial extends StatelessWidget {
-  const _EmptyHistorial();
+  final bool examenes;
+
+  const _EmptyHistorial({required this.examenes});
 
   @override
   Widget build(BuildContext context) {
@@ -573,10 +683,10 @@ class _EmptyHistorial extends StatelessWidget {
                 color: Colors.white, size: 34),
           ),
           const SizedBox(height: 16),
-          const Text(
-            'Todavía no hay simulacros guardados',
+          Text(
+            examenes ? 'Todavía no has hecho ningún examen' : 'Todavía no hay simulacros guardados',
             textAlign: TextAlign.center,
-            style: TextStyle(
+            style: const TextStyle(
               color: kInk,
               fontWeight: FontWeight.w900,
               fontSize: 16,
@@ -584,8 +694,11 @@ class _EmptyHistorial extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Solo se guardan los simulacros que terminas y que tienen al '
-            'menos 50 preguntas.',
+            examenes
+                ? 'Empieza uno desde «Modo examen», en el creador de simulacros. Aquí verás cómo evolucionan '
+                    'tus netas.'
+                : 'Solo se guardan los simulacros que terminas y que tienen al '
+                    'menos 50 preguntas.',
             textAlign: TextAlign.center,
             style: TextStyle(
               color: kMuted.withOpacity(0.9),

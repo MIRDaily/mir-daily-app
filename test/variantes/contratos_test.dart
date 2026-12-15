@@ -339,7 +339,16 @@ void main() {
     await irA(tester, Variante.d, Seccion.studio);
     await bajarHasta(tester, clave('d.her.electros'), lista: listaDe(Variante.d, Seccion.studio));
     await tester.tap(clave('d.her.electros'));
-    await tester.pump();
+    // Con el Studio de pegatina, antes se ve la pulsación de la tarjeta (se hunde y vuelve); la
+    // herramienta se monta al acabar. Desde ese fotograma, lo de siempre.
+    for (var i = 0; i < 40 && find.byType(ElectrosHubScreen, skipOffstage: false).evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(find.byType(ElectrosHubScreen, skipOffstage: false), findsOneWidget, reason: 'la herramienta se monta');
+    // El primer fotograma monta la herramienta y no cuenta como tiempo de animación: en el
+    // siguiente la tarjeta aún está casi en su sitio (nada de aparecer a media apertura).
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(profundidadSeda.value, lessThan(0.05), reason: 'sin salto tras el fotograma caro');
     await tester.pump(const Duration(milliseconds: 120));
     expect(profundidadSeda.value, greaterThan(0.2), reason: 'Studio retrocede mientras se abre');
     expect(find.byType(BackdropFilter), findsWidgets, reason: 'lo de detrás se desenfoca');

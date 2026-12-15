@@ -6,15 +6,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/models/progress.dart';
+import '../../core/providers/progress_provider.dart';
 import '../../core/services/app_warmup.dart';
 import '../../features/splash/intro_music.dart';
 import '../../features/splash/loading_screen.dart' show LoadingScreenImages, ParticlesBackground;
+import 'saludo_carga_seda.dart';
 import 'tema_seda.dart';
+
+export 'saludo_carga_seda.dart' show kSaludosCargaSeda, nombreSaludoSeda;
 
 /// La pantalla de carga de la variante D: lo mismo que la de siempre, con la estética de la D.
 ///
 /// Lo que hace es lo de siempre, sin cambiar nada:
-///  - arranca la música de entrada, que se puede callar desde aquí;
+///  - arranca la música de entrada (se calla en Perfil → «Música al abrir»: aquí no hay botón, la
+///    pantalla queda limpia);
 ///  - la barra mide la precarga real ([AppWarmup]: el sobre de hoy y los sprites), con su tiempo
 ///    mínimo;
 ///  - «Continuar» no aparece hasta que todo está listo, y es lo que da paso a la app.
@@ -23,7 +29,8 @@ import 'tema_seda.dart';
 ///  - el papel de la marca con una aurora coral que deriva despacio, y las células detrás, más
 ///    suaves;
 ///  - el logo flotando con su halo;
-///  - frases cortas que suben y se funden;
+///  - frases cortas que suben y se funden y, al acabar, una de ánimo con el nombre del usuario,
+///    elegida según su perfil, su racha, el daily y la hora (`saludo_carga_seda.dart`);
 ///  - una barra fina que, al estar todo listo, se transforma en el botón (con un toque háptico);
 ///  - una salida en la que el logo se acerca y se desenfoca mientras las células caen.
 class CargaSeda extends StatefulWidget {
@@ -65,6 +72,10 @@ class _CargaSedaState extends State<CargaSeda> with TickerProviderStateMixin {
   bool _saliendo = false;
   bool _congelado = false;
 
+  /// La frase de ánimo partida en tres (lo de antes del nombre, el nombre y lo de después). Se elige
+  /// UNA vez, al estar listo, que es cuando el perfil ya ha llegado. `null` = sin nombre.
+  (String, String, String)? _saludo;
+
   @override
   void initState() {
     super.initState();
@@ -82,8 +93,41 @@ class _CargaSedaState extends State<CargaSeda> with TickerProviderStateMixin {
     if (widget.warmup.ready.value) {
       _preparado = true;
       _listo.value = 1;
+      _elegirSaludo();
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => widget.warmup.start());
+  }
+
+  /// La última frase dicha, para no repetirla en la siguiente apertura.
+  static const String _claveUltimoSaludo = 'seda.carga.ultimoSaludo';
+
+  void _elegirSaludo() {
+    final nombre = nombreSaludoSeda(widget.warmup.auth);
+    if (nombre == null) return;
+    final prefs = widget.warmup.prefs;
+    final plantilla = elegirSaludoSeda(
+      ContextoSaludoSeda(
+        ahora: relojSeda(),
+        perfil: widget.warmup.auth.profile,
+        daily: widget.warmup.daily.status,
+        progreso: _progreso(),
+      ),
+      azar: azarSeda,
+      evitar: prefs?.getString(_claveUltimoSaludo),
+    );
+    prefs?.setString(_claveUltimoSaludo, plantilla);
+    final i = plantilla.indexOf('{name}');
+    _saludo = (plantilla.substring(0, i), nombre, plantilla.substring(i + '{name}'.length));
+  }
+
+  /// La racha, si el progreso ha llegado ya (se pide al iniciar sesión, en paralelo con la carga; no
+  /// se le espera). En los tests de la carga sola no hay progreso.
+  UserProgress? _progreso() {
+    try {
+      return context.read<ProgressProvider>().data?.progress;
+    } on ProviderNotFoundException {
+      return null;
+    }
   }
 
   @override
@@ -100,6 +144,7 @@ class _CargaSedaState extends State<CargaSeda> with TickerProviderStateMixin {
 
   void _alEstarListo() {
     if (!mounted || !widget.warmup.ready.value || _preparado) return;
+    _elegirSaludo();
     setState(() => _preparado = true);
     HapticFeedback.lightImpact();
     _listo.forward();
@@ -142,7 +187,7 @@ class _CargaSedaState extends State<CargaSeda> with TickerProviderStateMixin {
               // La aurora coral, que deriva despacio (y se ilumina un poco al salir).
               Positioned.fill(
                 child: RepaintBoundary(
-                  child: CustomPaint(painter: _Aurora(_aurora, brillo: t)),
+                  child: CustomPaint(painter: AuroraSeda(_aurora, brillo: t)),
                 ),
               ),
               // Las células de la marca, detrás y más suaves; al salir, caen.
@@ -165,31 +210,27 @@ class _CargaSedaState extends State<CargaSeda> with TickerProviderStateMixin {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            SizedBox(
-                              height: 22,
-                              child: AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 520),
-                                switchInCurve: kCurvaSeda,
-                                switchOutCurve: Curves.easeIn,
-                                transitionBuilder: (hijo, a) => FadeTransition(
-                                  opacity: a,
-                                  child: SlideTransition(
-                                    position: Tween(begin: const Offset(0, 0.5), end: Offset.zero).animate(a),
-                                    child: hijo,
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 28),
+                              child: SizedBox(
+                                height: 22,
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 520),
+                                  switchInCurve: kCurvaSeda,
+                                  switchOutCurve: Curves.easeIn,
+                                  transitionBuilder: (hijo, a) => FadeTransition(
+                                    opacity: a,
+                                    child: SlideTransition(
+                                      position: Tween(begin: const Offset(0, 0.5), end: Offset.zero).animate(a),
+                                      child: hijo,
+                                    ),
                                   ),
-                                ),
-                                child: Text(
-                                  _preparado ? 'Todo listo' : _frases[_frase],
-                                  key: ValueKey(_preparado ? -1 : _frase),
-                                  // Un halo del color del papel: se lee aunque pase una célula por detrás.
-                                  style: const TextStyle(
-                                    color: kGrisSeda,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w500,
-                                    shadows: [
-                                      Shadow(color: kFondoSeda, blurRadius: 10),
-                                      Shadow(color: kFondoSeda, blurRadius: 4),
-                                    ],
+                                  // En una línea y entera: si un nombre largo no cabe, la frase se encoge
+                                  // (nunca «…» ni dos líneas).
+                                  child: FittedBox(
+                                    key: ValueKey(_preparado ? -1 : _frase),
+                                    fit: BoxFit.scaleDown,
+                                    child: _frasePintada(),
                                   ),
                                 ),
                               ),
@@ -204,21 +245,47 @@ class _CargaSedaState extends State<CargaSeda> with TickerProviderStateMixin {
                   ),
                 ),
               ),
-              // Callar la música sin salir de aquí.
-              Positioned(
-                top: 0,
-                right: 0,
-                child: SafeArea(
-                  child: Opacity(
-                    opacity: interfaz,
-                    child: Padding(padding: const EdgeInsets.all(12), child: _silencio()),
-                  ),
-                ),
-              ),
             ],
           ),
         );
       },
+    );
+  }
+
+  /// La frase de abajo con su letra de siempre. Con un halo del color del papel: se lee aunque pase
+  /// una célula por detrás.
+  static const TextStyle _estiloFrase = TextStyle(
+    color: kGrisSeda,
+    fontSize: 14,
+    fontWeight: FontWeight.w500,
+    shadows: [
+      Shadow(color: kFondoSeda, blurRadius: 10),
+      Shadow(color: kFondoSeda, blurRadius: 4),
+    ],
+  );
+
+  /// Mientras carga, la frase que toca; al acabar, la de ánimo con el nombre (en coral, como el
+  /// nombre del saludo del Studio de la web) o, si no hay nombre, «Todo listo».
+  Widget _frasePintada() {
+    final saludo = _saludo;
+    if (!_preparado || saludo == null) {
+      return Text(_preparado ? 'Todo listo' : _frases[_frase], maxLines: 1, softWrap: false, style: _estiloFrase);
+    }
+    final (antes, nombre, despues) = saludo;
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: antes),
+          TextSpan(
+            text: nombre,
+            style: const TextStyle(color: kAcentoProfundoSeda, fontWeight: FontWeight.w600),
+          ),
+          TextSpan(text: despues),
+        ],
+      ),
+      maxLines: 1,
+      softWrap: false,
+      style: _estiloFrase,
     );
   }
 
@@ -361,43 +428,13 @@ class _CargaSedaState extends State<CargaSeda> with TickerProviderStateMixin {
       ),
     );
   }
-
-  Widget _silencio() {
-    return ValueListenableBuilder<bool>(
-      valueListenable: _musica.silenciada,
-      builder: (context, silenciada, _) => GestureDetector(
-        onTap: () {
-          HapticFeedback.selectionClick();
-          _musica.toggleSilencio();
-        },
-        child: ClipOval(
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-            child: Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: 0.6),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.8)),
-              ),
-              child: Icon(
-                silenciada ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                size: 20,
-                color: kAcentoOscuroSeda,
-                semanticLabel: silenciada ? 'Activar la música' : 'Silenciar la música',
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// Tres manchas de coral que derivan despacio sobre el papel. Repinta enganchada a su controlador.
-class _Aurora extends CustomPainter {
-  _Aurora(this.t, {required this.brillo}) : super(repaint: t);
+/// La aurora coral del papel: tres manchas que derivan despacio. La comparten la carga y la bienvenida
+/// de la D, para que una siga a la otra sin corte.
+class AuroraSeda extends CustomPainter {
+  AuroraSeda(this.t, {this.brillo = 0}) : super(repaint: t);
 
   final Animation<double> t;
   final double brillo;
@@ -437,5 +474,5 @@ class _Aurora extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _Aurora old) => old.brillo != brillo;
+  bool shouldRepaint(covariant AuroraSeda old) => old.brillo != brillo;
 }

@@ -5,6 +5,8 @@
 
 import 'package:flutter/material.dart';
 
+import '../../../core/diseno/orden_nuevo.dart';
+
 import '../../../core/models/flashcards.dart';
 import '../../../core/models/models.dart';
 import '../../../shared/sticker/sticker.dart';
@@ -169,10 +171,21 @@ class WorkCountsHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget col(String t, Color c) => SizedBox(
-          width: 43,
-          child: Text(t, textAlign: TextAlign.center, style: TextStyle(color: c, fontSize: 8.5, fontWeight: FontWeight.w900, letterSpacing: 0.6)),
-        );
+    // Orden nuevo: en una línea, encogiéndose si no cabe («FALLAD/AS» salía partido en dos).
+    final unaLinea = OrdenNuevo.de(context);
+    Widget col(String t, Color c) {
+      final texto = Text(t,
+          textAlign: TextAlign.center,
+          maxLines: unaLinea ? 1 : null,
+          softWrap: !unaLinea,
+          style: TextStyle(color: c, fontSize: 8.5, fontWeight: FontWeight.w900, letterSpacing: 0.6));
+      return SizedBox(
+        width: 43,
+        // Con aire a los lados: encogidos para caber, sin él se leían pegados («FALLADASREPASOS»).
+        child: unaLinea ? Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: FittedBox(fit: BoxFit.scaleDown, child: texto)) : texto,
+      );
+    }
+
     return Padding(
       padding: EdgeInsets.only(right: trailing),
       child: Row(children: [

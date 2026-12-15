@@ -12,8 +12,12 @@ import 'package:mirdaily_app/core/providers/settings_provider.dart';
 import 'package:mirdaily_app/core/services/avisos_service.dart';
 import 'package:mirdaily_app/features/daily/daily_quiz_screen.dart';
 import 'package:mirdaily_app/features/medguess/medguess_screen.dart';
+import 'package:mirdaily_app/features/musica/musica_screen.dart';
 import 'package:mirdaily_app/features/onboarding/screens/onboarding_screen.dart';
 import 'package:mirdaily_app/features/premium/widgets/panel_section.dart';
+import 'package:mirdaily_app/variantes/d_seda/daily/flujo_daily_seda.dart';
+import 'package:mirdaily_app/variantes/d_seda/daily/resultados_daily_seda.dart';
+import 'package:mirdaily_app/variantes/d_seda/panel_tablero_seda.dart';
 import 'package:mirdaily_app/features/profile/screens/avisos_screen.dart';
 import 'package:mirdaily_app/features/profile/screens/creditos_screen.dart';
 import 'package:mirdaily_app/features/profile/widgets/profile_card.dart';
@@ -25,6 +29,7 @@ import 'package:mirdaily_app/features/results/results_screen.dart';
 import 'package:mirdaily_app/features/resumenes/resumenes_screen.dart';
 import 'package:mirdaily_app/features/simulacro/simulacro_a_medida_sheet.dart';
 import 'package:mirdaily_app/features/versus/services/versus_links.dart';
+import 'package:mirdaily_app/variantes/d_seda/bienvenida_seda.dart';
 import 'package:mirdaily_app/variantes/comun/acciones_versus.dart';
 import 'package:mirdaily_app/variantes/comun/ajustes.dart';
 import 'package:mirdaily_app/variantes/comun/destinos.dart';
@@ -76,7 +81,8 @@ final List<Destino> destinos = [
     // Lo que pasa al terminar de abrir el sobre (el gesto lo hace Flame; el resto es la app).
     juego.onComplete(juego.specialties);
     await bombear(tester, 10);
-    expect(find.byType(DailyQuizScreen), findsOneWidget);
+    // La D, por defecto, con el daily renovado: tras el sobre, sus cartas (y luego su quiz).
+    expect(find.byType(v == Variante.d ? FlujoDailySeda : DailyQuizScreen), findsOneWidget);
   }),
   Destino(3, 'Resultados (ResultsScreen)', (tester, v, m) async {
     await tester.tap(find.text('Ver resultados'));
@@ -87,10 +93,10 @@ final List<Destino> destinos = [
     final aviso = tester.takeException();
     if (aviso != null) expect('$aviso', contains('called during build'));
     await bombear(tester, 10);
-    expect(find.byType(ResultsScreen), findsOneWidget);
+    expect(find.byType(v == Variante.d ? ResultadosDailySeda : ResultsScreen), findsOneWidget);
   }),
   Destino(4, '«¡Daily completado!» → MedGuess', (tester, v, m) async {
-    await tocar(tester, find.text('Jugar al MedGuess de hoy'), veces: 10);
+    await tocar(tester, find.text(v == Variante.d ? 'MedGuess de hoy' : 'Jugar al MedGuess de hoy'), veces: 10);
     expect(find.byType(MedGuessScreen), findsOneWidget);
   }),
   Destino(5, 'Simulacro a tu medida', (tester, v, m) async {
@@ -107,7 +113,8 @@ final List<Destino> destinos = [
   Destino(6, 'Progreso mensual', (tester, v, m) async {
     await irA(tester, v, Seccion.studio);
     await bombear(tester, 6);
-    expect(find.text('+142'), findsOneWidget, reason: 'la cifra del mes (dato del doble)');
+    // La cifra sola o al principio de su frase (el Studio con pegatina de la D dice «+142 este mes»).
+    expect(find.textContaining(RegExp(r'^\+142\b')), findsOneWidget, reason: 'la cifra del mes (dato del doble)');
   }),
   Destino(7, 'Aviso de resúmenes', (tester, v, m) async {
     await irA(tester, v, Seccion.studio);
@@ -155,7 +162,8 @@ final List<Destino> destinos = [
     expect(pidioPanel(), isFalse, reason: 'el Panel no pide nada hasta verse por primera vez');
     await irA(tester, v, Seccion.panel);
     await bombear(tester, 4);
-    expect(find.byType(PanelSection), findsOneWidget);
+    // La D, por defecto, en tablero: las mismas métricas, con los mismos endpoints.
+    expect(find.byType(v == Variante.d ? PortadaPanelTablero : PanelSection), findsOneWidget);
     expect(pidioPanel(), isTrue);
   }),
   Destino(21, 'Escaparate Premium', (tester, v, m) async {
@@ -164,6 +172,18 @@ final List<Destino> destinos = [
     expect(find.byType(EscaparatePremium), findsOneWidget);
   }),
   Destino(22, 'Carné, racha, récord y dailys', (tester, v, m) async {
+    if (v == Variante.d) {
+      // En la D (Perfil «Esencial», el de por defecto) las cifras están solo en el Panel, sin
+      // repetirse en el Perfil; el carné, en Perfil → Carné.
+      await irA(tester, v, Seccion.panel);
+      expect(find.textContaining(RegExp('[Rr]acha')), findsWidgets);
+      expect(find.textContaining(RegExp('[Rr]écord')), findsWidgets);
+      expect(find.textContaining(RegExp('[Dd]ailys')), findsWidgets);
+      await irA(tester, v, Seccion.perfil);
+      await tocar(tester, clave('d.carne'), veces: 8);
+      expect(find.byType(ProfileCard), findsOneWidget);
+      return;
+    }
     await irA(tester, v, Seccion.perfil);
     expect(find.textContaining(RegExp('[Rr]acha')), findsWidgets);
     // En la D el carné sale en su hoja, desde «Tu carné».
@@ -204,7 +224,9 @@ final List<Destino> destinos = [
     };
     try {
       await tocarAjuste(tester, v, 'rehacer');
-      expect(find.byType(OnboardingScreen), findsOneWidget);
+      // La D rehace el perfil con su propia bienvenida; las demás, con el alta de siempre.
+      expect(find.byType(v == Variante.d ? BienvenidaSeda : OnboardingScreen), findsOneWidget);
+      expect(find.byType(v == Variante.d ? OnboardingScreen : BienvenidaSeda), findsNothing);
       await bombear(tester, 20);
     } finally {
       FlutterError.onError = original;
@@ -228,6 +250,12 @@ final List<Destino> destinos = [
   Destino(37, 'Música de fondo y volumen', (tester, v, m) async {
     final antes = leer<SettingsProvider>(tester).backgroundMusic;
     await tocarAjuste(tester, v, 'musica');
+    if (v == Variante.d) {
+      // Solo en la D: la fila abre el tocadiscos (el volumen va dentro) y no apaga nada.
+      expect(find.byType(MusicaScreen), findsOneWidget);
+      expect(leer<SettingsProvider>(tester).backgroundMusic, antes);
+      return;
+    }
     expect(leer<SettingsProvider>(tester).backgroundMusic, !antes);
     if (!antes) expect(find.byType(VolumenMusica), findsOneWidget);
   }),

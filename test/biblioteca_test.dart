@@ -411,4 +411,56 @@ void main() {
       });
     });
   }
+
+  // 10/12/2026: el aviso «Movido a…» (lleva el botón «Ver la carpeta») no se iba nunca, salía en todas
+  // las pantallas, y su botón no hacía nada una vez fuera de «Sin clasificar».
+  group('el aviso «Movido a…» de Sin clasificar', () {
+    Future<void> moverDesdeLaPortada(WidgetTester tester) async {
+      _tam(tester, const Size(360, 780));
+      await tester.pumpWidget(_app(_carpetas([]), const LibraryScreen()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sin clasificar · 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('¿A Reumatología › Lupus'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Movido a'), findsOneWidget);
+    }
+
+    testWidgets('se va solo a los pocos segundos', (tester) async {
+      await moverDesdeLaPortada(tester);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Movido a'), findsNothing);
+    });
+
+    testWidgets('al salir de Sin clasificar tampoco se queda en la Biblioteca', (tester) async {
+      await moverDesdeLaPortada(tester);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(SinClasificarScreen), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Movido a'), findsNothing);
+    });
+
+    testWidgets('«Ver la carpeta» abre la carpeta de destino', (tester) async {
+      await moverDesdeLaPortada(tester);
+      await tester.tap(find.text('Ver la carpeta'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(CarpetaBibliotecaScreen), findsOneWidget);
+      expect(find.textContaining('Movido a'), findsNothing);
+    });
+
+    testWidgets('«Ver la carpeta» también funciona ya fuera de Sin clasificar', (tester) async {
+      await moverDesdeLaPortada(tester);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(SinClasificarScreen), findsNothing);
+      await tester.tap(find.text('Ver la carpeta'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(CarpetaBibliotecaScreen), findsOneWidget);
+    });
+  });
 }

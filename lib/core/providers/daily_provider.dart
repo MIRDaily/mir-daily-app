@@ -1,3 +1,5 @@
+import 'dart:math' show Random;
+
 import 'package:flutter/foundation.dart';
 
 import '../models/models.dart';
@@ -89,6 +91,17 @@ class DailyProvider extends ChangeNotifier {
     }
     notifyListeners();
     return false;
+  }
+
+  /// Baraja el orden de las preguntas. Solo antes de contestar ninguna: las respuestas van con su
+  /// `questionId`, así que el envío no depende del orden, y el servidor guarda la posición en que se
+  /// contestó cada una (el repaso sale en ese orden). Hoy solo lo usa el daily renovado de la D, que
+  /// enseña las asignaturas en las cartas y luego las baraja.
+  void barajar([Random? azar]) {
+    if (_answers.isNotEmpty || _questions.length < 2) return;
+    _questions = [..._questions]..shuffle(azar);
+    _currentIndex = 0;
+    notifyListeners();
   }
 
   void startQuiz() {

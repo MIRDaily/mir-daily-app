@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:provider/provider.dart';
@@ -28,6 +29,8 @@ import 'core/services/creditos_ia_service.dart';
 import 'core/services/notification_service.dart';
 import 'core/services/reportes_api.dart';
 import 'core/services/tutoriales_api.dart';
+import 'features/musica/almacen_musica.dart';
+import 'features/musica/catalogo_musica.dart';
 import 'features/resumenes/resumenes_api.dart';
 import 'features/resumenes/resumenes_ia.dart';
 import 'features/focus/providers/focus_provider.dart';
@@ -119,6 +122,9 @@ typedef ArmazonBuilder = Widget Function(BuildContext context, {required bool ju
 /// La pantalla de carga que se enseña tras el login. Por defecto, [LoadingScreen].
 typedef PantallaCargaBuilder = Widget Function(BuildContext context, {required AppWarmup warmup, required VoidCallback onContinue});
 
+/// El onboarding de una cuenta nueva. Por defecto, [OnboardingScreen].
+typedef OnboardingBuilder = Widget Function(BuildContext context, {required VoidCallback onFinished, required VoidCallback onSkip});
+
 class MIRDailyApp extends StatelessWidget {
   final AuthService authService;
   final ApiService apiService;
@@ -132,6 +138,19 @@ class MIRDailyApp extends StatelessWidget {
   /// `null` = la pantalla de carga de siempre ([LoadingScreen]).
   final PantallaCargaBuilder? pantallaCarga;
 
+  /// `null` = el onboarding de siempre ([OnboardingScreen]).
+  final OnboardingBuilder? onboarding;
+
+  /// `null` = la música de siempre. La APK de variantes lo pasa para que la D (Seda) suene con
+  /// su propio tema de carga (ver `variantes/d_seda/musica_seda.dart`); devolver `null` es lo de
+  /// siempre.
+  final TemaDeCarga? Function()? temaDeCarga;
+
+  /// Los discos del tocadiscos (`features/musica/`). `null` = el catálogo de siempre. La APK de
+  /// variantes pasa el de Seda, que solo tiene discos con la D puesta (las demás suenan como
+  /// siempre) y lleva delante el disco propio de la D.
+  final ValueListenable<CatalogoMusica>? catalogoMusica;
+
   const MIRDailyApp({
     super.key,
     required this.authService,
@@ -141,6 +160,9 @@ class MIRDailyApp extends StatelessWidget {
     required this.resumenesIa,
     this.armazon,
     this.pantallaCarga,
+    this.onboarding,
+    this.temaDeCarga,
+    this.catalogoMusica,
   });
 
   @override
@@ -230,17 +252,25 @@ class MIRDailyApp extends StatelessWidget {
         ),
         ChangeNotifierProvider(create: (_) => SettingsProvider()),
         ChangeNotifierProvider(create: (_) => SavedQuestionsProvider()),
-        // MOCKUP de música de fondo. Ver `core/audio/background_music.dart`.
-        // Se declara después de SettingsProvider porque lee de él el volumen y
-        // el interruptor. No arranca sola: la enciende la entrada a la app.
+        // Pistas descargadas y ruidos de la música de fondo. No toca disco ni
+        // red hasta que se pone un álbum (ver `features/musica/`).
+        ChangeNotifierProvider(create: (_) => AlmacenMusica()),
+        // Música de fondo. Ver `core/audio/background_music.dart`.
+        // Se declara después de SettingsProvider porque lee de él el volumen,
+        // el álbum y el interruptor. No arranca sola: la enciende la entrada a
+        // la app.
         ChangeNotifierProvider(
-          create: (ctx) => BackgroundMusic(ctx.read<SettingsProvider>()),
+          create: (ctx) => BackgroundMusic(
+            ctx.read<SettingsProvider>(),
+            almacen: ctx.read<AlmacenMusica>(),
+            catalogo: catalogoMusica,
+          ),
         ),
         // MOCKUP de intro con música. Vive aquí y no dentro de la pantalla de
         // carga porque tiene que seguir sonando durante el onboarding: si la
         // dueña fuera la pantalla, se apagaría al salir de ella.
         Provider<IntroMusic>(
-          create: (ctx) => IntroMusic(ctx.read<SettingsProvider>()),
+          create: (ctx) => IntroMusic(ctx.read<SettingsProvider>(), tema: temaDeCarga),
           dispose: (_, musica) => musica.dispose(),
         ),
         // Providers locales heredados de v10.6 (Studio, Premium, Perfil, Focus)
@@ -252,7 +282,7 @@ class MIRDailyApp extends StatelessWidget {
         title: 'MIRDaily',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
-        home: StartupGate(armazon: armazon, pantallaCarga: pantallaCarga),
+        home: StartupGate(armazon: armazon, pantallaCarga: pantallaCarga, onboarding: onboarding),
         // La celebración se monta por ENCIMA del Navigator, no dentro de una
         // pantalla: una meta se puede cumplir en cualquier sitio y no debe
         // depender de quién esté arriba en ese momento. Que no interrumpa lo
@@ -328,13 +358,16 @@ class BuildTag extends StatelessWidget {
 /// o restaurar la sesión), no antes del login. Mientras se restaura la sesión
 /// se muestra un splash mínimo.
 class StartupGate extends StatefulWidget {
-  const StartupGate({super.key, this.armazon, this.pantallaCarga});
+  const StartupGate({super.key, this.armazon, this.pantallaCarga, this.onboarding});
 
   /// `null` = la app de siempre ([MainNavigation]).
   final ArmazonBuilder? armazon;
 
   /// `null` = la pantalla de carga de siempre ([LoadingScreen]).
   final PantallaCargaBuilder? pantallaCarga;
+
+  /// `null` = el onboarding de siempre ([OnboardingScreen]).
+  final OnboardingBuilder? onboarding;
 
   @override
   State<StartupGate> createState() => _StartupGateState();
@@ -400,7 +433,7 @@ class _StartupGateState extends State<StartupGate> {
           // Autenticado: primero la pantalla de carga (que es donde se carga de
           // verdad) y, al continuar, la app ya lista.
           AuthStatus.authenticated => _continued
-              ? _OnboardingGate(warmup: _warmupFor(context), armazon: widget.armazon)
+              ? _OnboardingGate(warmup: _warmupFor(context), armazon: widget.armazon, onboarding: widget.onboarding)
               : widget.pantallaCarga?.call(
                     context,
                     warmup: _warmupFor(context),
@@ -444,10 +477,11 @@ class _StartupGateState extends State<StartupGate> {
 /// Entre login y la app: si el usuario aún no completó el onboarding (y no lo
 /// ha pospuesto), muestra el asistente; si no, la app normal.
 class _OnboardingGate extends StatefulWidget {
-  const _OnboardingGate({required this.warmup, this.armazon});
+  const _OnboardingGate({required this.warmup, this.armazon, this.onboarding});
 
   final AppWarmup warmup;
   final ArmazonBuilder? armazon;
+  final OnboardingBuilder? onboarding;
 
   @override
   State<_OnboardingGate> createState() => _OnboardingGateState();
@@ -518,6 +552,8 @@ class _OnboardingGateState extends State<_OnboardingGate> {
         if (auth.needsOnboarding && !_deferred) {
           // La intro sigue sonando: el onboarding es la continuación de la
           // entrada, no la app todavía.
+          final propio = widget.onboarding;
+          if (propio != null) return propio(context, onFinished: () {}, onSkip: _defer);
           return OnboardingScreen(
             onFinished: () {}, // el cambio de perfil ya re-enruta a la app
             onSkip: _defer,

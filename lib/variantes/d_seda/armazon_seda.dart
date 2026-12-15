@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import 'package:provider/provider.dart';
 
@@ -15,17 +18,24 @@ import '../comun/ajustes.dart';
 import '../comun/destinos.dart';
 import '../comun/secciones.dart';
 import '../comun/selector_variantes.dart';
+import 'daily/resultados_daily_seda.dart';
+import 'estilo_daily_seda.dart';
+import 'estilo_panel_seda.dart';
+import 'estilo_studio_seda.dart';
 import 'isla_seda.dart';
-import 'portadas_seda.dart';
+import 'perfil/estilo_perfil_seda.dart';
 import 'ruta_seda.dart';
+import 'sobres/carrusel_sobres_seda.dart';
 import 'tema_seda.dart';
+import 'versus/estilo_versus_seda.dart';
+import 'versus/sala_versus_seda.dart';
 
 /// Variante D · Seda.
 ///
 /// Lo de siempre —secciones a los lados, una barra abajo—, llevado al detalle: una isla de cristal
-/// con una lente líquida que se puede arrastrar, atajos con pulsación larga, páginas con
-/// profundidad (lo que se va retrocede y se oscurece; lo que llega pasa por encima), títulos grandes
-/// que se pliegan, y muelles y háptica en todo lo que se toca.
+/// con una lente líquida que se puede arrastrar, atajos con pulsación larga, las secciones en una
+/// tira continua (como la app de siempre: se mueven juntas, pegadas al dedo), títulos grandes que se
+/// pliegan, y muelles y háptica en todo lo que se toca.
 class ArmazonSeda extends StatefulWidget {
   const ArmazonSeda({super.key, required this.puerto, this.justOnboarded = false});
 
@@ -56,6 +66,24 @@ class _ArmazonSedaState extends State<ArmazonSeda> {
   final ValueNotifier<int?> _menu = ValueNotifier(null);
   final Map<int, Widget> _portadas = {};
 
+  /// Cuál de los dos Studio se ve (el liso o el de pegatina): lo elige el Perfil.
+  final EstiloStudioSeda _estiloStudio = EstiloStudioSeda()..cargar();
+
+  /// Si el Panel es el tablero o el de siempre: también lo elige el Perfil.
+  final EstiloPanelSeda _estiloPanel = EstiloPanelSeda()..cargar();
+
+  /// Si lo que sigue al sobre (cartas, quiz y resultados) es lo renovado o lo de siempre.
+  final EstiloDailySeda _estiloDaily = EstiloDailySeda()..cargar();
+
+  /// Cuál de los tres Perfil se ve (el de siempre, Retrato o Capas): se elige en el propio Perfil.
+  final EstiloPerfilSeda _estiloPerfil = EstiloPerfilSeda()..cargar();
+
+  /// Si Versus (la pestaña, la sala, la partida y el podio) es el renovado o el de siempre.
+  final EstiloVersusSeda _estiloVersus = EstiloVersusSeda()..cargar();
+
+  /// Las acciones de Versus del armazón común: con «Versus renovado», sus salas se abren en la D.
+  AccionesVersus? _acciones;
+
   ThemeData? _base;
   ThemeData? _tema;
 
@@ -73,22 +101,75 @@ class _ArmazonSedaState extends State<ArmazonSeda> {
   bool _sobreAbriendose = false;
   double? _anchoAnterior;
 
+  /// Los tres sobres del daily (Electros, el daily y Pruebas), en vertical. Cuál se ve.
+  final GlobalKey<CarruselSobresSedaState> _carrusel = GlobalKey();
+  SobreSeda _sobre = SobreSeda.daily;
+
+  /// Todas las secciones ya construidas (ver [_programarPrecarga]).
+  bool _precargado = false;
+  Timer? _precarga;
+
   @override
   void initState() {
     super.initState();
     widget.puerto.enganchar(this, irA: (s) => _ir(_orden.indexOf(s)), atras: _atras);
     _menu.addListener(_alCambiarRaiz);
+    _estiloVersus.addListener(_ponerSalaVersus);
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _programarPrecarga(Duration(milliseconds: widget.justOnboarded ? 3200 : 1800)),
+    );
+  }
+
+  /// En una tira continua, una sección que se construye al llegar a ella se ve: aparece en blanco
+  /// o se monta a medio deslizamiento (y el Panel, que espera a verse para no cargar sus gráficas
+  /// al abrir, salía vacío hasta pasar la mitad). Así que, cuando la app lleva un rato quieta, se
+  /// construyen todas en segundo plano; nunca a mitad de un gesto. Sus animaciones siguen
+  /// paradas hasta que se ven ([_CapaPagina]).
+  void _programarPrecarga(Duration espera) {
+    _precarga?.cancel();
+    _precarga = Timer(espera, () {
+      if (!mounted || _precargado) return;
+      final quieta = !_paginas.hasClients || !_paginas.position.isScrollingNotifier.value;
+      if (!quieta) return _programarPrecarga(const Duration(milliseconds: 600));
+      setState(() {
+        _precargado = true;
+        _panelVisto = true;
+      });
+    });
   }
 
   @override
   void dispose() {
+    _precarga?.cancel();
     widget.puerto.soltar(this);
     _paginas.dispose();
     _pagina.dispose();
     _mascara.dispose();
     _recogida.dispose();
     _menu.dispose();
+    _estiloStudio.dispose();
+    _estiloPanel.dispose();
+    _estiloDaily.dispose();
+    _estiloPerfil.dispose();
+    _estiloVersus.removeListener(_ponerSalaVersus);
+    _estiloVersus.dispose();
+    // La D se va (en `todas`, al cambiar de variante): las salas vuelven a ser las de siempre.
+    if (_acciones?.rutaSala == rutaSalaVersusSeda) _acciones?.rutaSala = null;
     super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _acciones ??= context.read<AccionesVersus?>();
+    _ponerSalaVersus();
+  }
+
+  /// Con «Versus renovado», la sala que abre `AccionesVersus` (crear, unirse, enlace o QR) es la de la D.
+  void _ponerSalaVersus() {
+    final acciones = _acciones;
+    if (acciones == null || !_estiloVersus.listo) return;
+    acciones.rutaSala = _estiloVersus.renovado ? rutaSalaVersusSeda : null;
   }
 
   // -------------------------------------------------------------- páginas
@@ -105,7 +186,8 @@ class _ArmazonSedaState extends State<ArmazonSeda> {
     _mascara.value = m;
     final dailyVisible = (p - _iDaily).abs() < 0.5;
     final enDaily = p.round() == _iDaily;
-    final panelVisto = _panelVisto || (p - _iPanel).abs() < 0.5;
+    // En cuanto asoma (no a mitad): en la tira continua se ve desde el primer píxel.
+    final panelVisto = _panelVisto || (p - _iPanel).abs() < 0.999;
     _alCambiarRaiz();
     if (dailyVisible == _dailyVisible && enDaily == _enDaily && panelVisto == _panelVisto) return;
     setState(() {
@@ -117,7 +199,14 @@ class _ArmazonSedaState extends State<ArmazonSeda> {
 
   void _alCambiarRaiz() {
     final p = _pagina.value;
-    widget.puerto.ponerEnRaiz(this, (p - _iDaily).abs() < 0.01 && _menu.value == null);
+    // En la raíz solo con el sobre del daily: desde Pruebas o Electros, «atrás» vuelve a él.
+    widget.puerto.ponerEnRaiz(this, (p - _iDaily).abs() < 0.01 && _menu.value == null && _sobre == SobreSeda.daily);
+  }
+
+  void _alCambiarSobre(SobreSeda s) {
+    if (s == _sobre) return;
+    setState(() => _sobre = s);
+    _alCambiarRaiz();
   }
 
   void _ir(int i) {
@@ -127,16 +216,28 @@ class _ArmazonSedaState extends State<ArmazonSeda> {
     if (!_paginas.hasClients) return;
     final desde = _paginas.page ?? _iDaily.toDouble();
     final distancia = (i - desde).abs();
+    if (distancia < 0.01) {
+      // Ya en el daily: su botón de la isla devuelve al sobre del día si se estaba en otro.
+      if (i == _iDaily && _sobre != SobreSeda.daily) _carrusel.currentState?.irA(SobreSeda.daily);
+      return;
+    }
+    // A la de al lado, con la curva de la D (arranca rápido y se posa). Más lejos, la tira pasa por
+    // las de en medio con la curva estándar de Android: sale de cero, así que el primer fotograma no
+    // se come media pantalla (con un arranque brusco se veía como un salto), pero acelera enseguida
+    // (con una que acelera despacio, los primeros 100 ms apenas se movía y parecía no responder).
+    final lejos = distancia > 1.2;
     _paginas.animateToPage(
       i,
-      duration: Duration(milliseconds: (360 + 70 * distancia).round().clamp(360, 620)),
-      curve: kCurvaSeda,
+      duration: Duration(milliseconds: (lejos ? 380 + 70 * (distancia - 1) : 380).round().clamp(320, 600)),
+      curve: lejos ? Curves.fastOutSlowIn : kCurvaSeda,
     );
   }
 
   void _atras() {
     if (_menu.value != null) {
       _menu.value = null;
+    } else if (_enDaily && _sobre != SobreSeda.daily) {
+      _carrusel.currentState?.irA(SobreSeda.daily);
     } else if (!_enDaily || (_pagina.value - _iDaily).abs() > 0.01) {
       _ir(_iDaily);
     }
@@ -177,8 +278,27 @@ class _ArmazonSedaState extends State<ArmazonSeda> {
         final hecho = context.read<DailyProvider>().status == DailyStatus.completed;
         return [
           if (hecho)
-            AtajoSeda(id: 'resultados', titulo: 'Resultados de hoy', icono: Icons.fact_check_outlined, accion: (r) => abrirEnSeda(context, const ResultsScreen(), desde: r, radio: 14)),
+            AtajoSeda(
+              id: 'resultados',
+              titulo: 'Resultados de hoy',
+              icono: Icons.fact_check_outlined,
+              accion: (r) => abrirEnSeda(
+                context,
+                _estiloDaily.renovado ? const ResultadosDailySeda() : const ResultsScreen(),
+                desde: r,
+                radio: 14,
+              ),
+            ),
           AtajoSeda(id: 'medguess', titulo: 'MedGuess de hoy', icono: Icons.spellcheck_rounded, accion: (r) => abrirEnSeda(context, const MedGuessScreen(), desde: r, radio: 14)),
+          AtajoSeda(
+            id: 'pruebas',
+            titulo: 'Pruebas de la semana',
+            icono: Icons.science_outlined,
+            accion: (_) {
+              _ir(_iDaily);
+              _carrusel.currentState?.irA(SobreSeda.pruebas);
+            },
+          ),
         ];
       case Seccion.panel:
         return const [];
@@ -188,6 +308,7 @@ class _ArmazonSedaState extends State<ArmazonSeda> {
           AtajoSeda(id: 'notificaciones', titulo: 'Notificaciones', icono: Icons.notifications_none_rounded, accion: (_) => abrirNotificaciones(context)),
           AtajoSeda(id: 'creditos', titulo: 'Créditos de IA', icono: Icons.bolt_outlined, accion: (r) => abrirEnSeda(context, const CreditosScreen(), desde: r, radio: 14)),
           AtajoSeda(id: 'navegacion', titulo: 'Navegación', icono: Icons.dashboard_customize_outlined, accion: (_) => abrirSelectorVariantes(context)),
+          AtajoSeda(id: 'estilo_perfil', titulo: 'Estilo del perfil', icono: Icons.palette_outlined, accion: (_) => abrirSelectorPerfil(context, _estiloPerfil)),
         ];
     }
   }
@@ -195,10 +316,10 @@ class _ArmazonSedaState extends State<ArmazonSeda> {
   // ---------------------------------------------------------------- pintura
 
   Widget _portada(int i) => _portadas[i] ??= switch (_orden[i]) {
-        Seccion.studio => const PortadaStudioSeda(),
-        Seccion.versus => const PortadaVersusSeda(),
-        Seccion.panel => const PortadaPanelSeda(),
-        Seccion.perfil => const PortadaPerfilSeda(),
+        Seccion.studio => const StudioSeda(),
+        Seccion.versus => const VersusSeda(),
+        Seccion.panel => const PanelSeda(),
+        Seccion.perfil => const PerfilSeda(),
         Seccion.daily => const SizedBox.shrink(),
       };
 
@@ -221,16 +342,29 @@ class _ArmazonSedaState extends State<ArmazonSeda> {
         _CapaPagina(
           key: ValueKey('d.pagina.$i'),
           indice: i,
-          pagina: _pagina,
           mascara: _mascara,
           child: i == _iDaily
-              ? QuizScreen(
-                  key: const ValueKey('quiz'),
-                  onPackStateChanged: (abriendose) {
-                    if (abriendose != _sobreAbriendose) setState(() => _sobreAbriendose = abriendose);
-                  },
-                  isVisible: _dailyVisible,
-                  justOnboarded: widget.justOnboarded,
+              // Los tres sobres en vertical, con el del daily en medio. Ese es el de siempre; lo que
+              // sigue al abrirlo, según «Daily renovado» (siempre envuelto, encendido o no, para que
+              // al cambiarlo no se vuelva a montar). Se conserva entero aunque la tira lo saque de su
+              // caché: el sobre ya no puede pedirlo él (su keep-alive es ahora de la tira vertical).
+              ? _Viva(
+                  child: CarruselSobresSeda(
+                    key: _carrusel,
+                    visible: _dailyVisible,
+                    tema: tema,
+                    alCambiar: _alCambiarSobre,
+                    daily: (visible) => DailyAlternativoSeda(
+                      child: QuizScreen(
+                        key: const ValueKey('quiz'),
+                        onPackStateChanged: (abriendose) {
+                          if (abriendose != _sobreAbriendose) setState(() => _sobreAbriendose = abriendose);
+                        },
+                        isVisible: visible,
+                        justOnboarded: widget.justOnboarded,
+                      ),
+                    ),
+                  ),
                 )
               : _Viva(
                   child: Theme(
@@ -247,13 +381,26 @@ class _ArmazonSedaState extends State<ArmazonSeda> {
       color: const Color(0xFF1E1412),
       child: ValueListenableBuilder<double>(
         valueListenable: profundidadSeda,
-        child: _contenido(size, tema, paginas),
         builder: (context, p, contenido) => Transform.scale(
           scale: 1 - 0.075 * p,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(34 * p),
             clipBehavior: p > 0.001 ? Clip.antiAlias : Clip.none,
             child: contenido,
+          ),
+        ),
+        // Su propia capa: mientras retrocede solo cambian la escala y el recorte, y la portada no
+        // tiene que volver a pintarse en cada fotograma de la transición.
+        child: RepaintBoundary(
+          child: MultiProvider(
+            providers: [
+              ChangeNotifierProvider<EstiloStudioSeda>.value(value: _estiloStudio),
+              ChangeNotifierProvider<EstiloPanelSeda>.value(value: _estiloPanel),
+              ChangeNotifierProvider<EstiloDailySeda>.value(value: _estiloDaily),
+              ChangeNotifierProvider<EstiloPerfilSeda>.value(value: _estiloPerfil),
+              ChangeNotifierProvider<EstiloVersusSeda>.value(value: _estiloVersus),
+            ],
+            child: _contenido(size, tema, paginas),
           ),
         ),
       ),
@@ -271,8 +418,9 @@ class _ArmazonSedaState extends State<ArmazonSeda> {
             onNotification: _alScroll,
             child: _PaginasConZona(
               controlador: _paginas,
-              zona: _enDaily && _sobreAbriendose ? zona : null,
+              zona: _enDaily && _sobreAbriendose && _sobre == SobreSeda.daily ? zona : null,
               alCambiar: (_) => _recogida.value = false,
+              precargar: _precargado,
               children: paginas,
             ),
           ),
@@ -297,69 +445,23 @@ class _ArmazonSedaState extends State<ArmazonSeda> {
   }
 }
 
-/// Una página con profundidad: la que queda a la izquierda de la vista (la que se va, o la que
-/// vuelve) se mueve solo un tercio, se encoge un poco y se oscurece; la de la derecha pasa por encima
-/// con una sombra corta en su canto. Con la página quieta no hay ninguna transformación.
+/// Una sección de la tira. Sin transformaciones: la tira es continua, como la app de siempre, y
+/// las secciones se mueven juntas. Lo único que hace es parar las animaciones de lo que no se ve
+/// (ni un trozo): una sección precargada no gasta fotogramas.
 class _CapaPagina extends StatelessWidget {
-  const _CapaPagina({super.key, required this.indice, required this.pagina, required this.mascara, required this.child});
+  const _CapaPagina({super.key, required this.indice, required this.mascara, required this.child});
 
   final int indice;
-  final ValueListenable<double> pagina;
   final ValueListenable<int> mascara;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, c) {
-      final ancho = c.maxWidth;
-      return ValueListenableBuilder<int>(
-        valueListenable: mascara,
-        child: child,
-        builder: (context, m, hijo) => TickerMode(
-          enabled: (m & (1 << indice)) != 0,
-          child: ValueListenableBuilder<double>(
-            valueListenable: pagina,
-            child: hijo,
-            builder: (context, p, hijo) {
-              final d = (p - indice).clamp(-1.0, 1.0);
-              final atras = d > 0 ? d : 0.0; // a la izquierda: se queda detrás
-              final encima = d < 0 ? -d : 0.0; // a la derecha: pasa por encima
-              return Transform.translate(
-                offset: Offset(atras * ancho * 0.68, 0),
-                child: Transform.scale(
-                  scale: 1 - 0.06 * atras,
-                  child: Stack(clipBehavior: Clip.none, children: [
-                    Positioned.fill(child: hijo!),
-                    // Lo de detrás se apaga un poco.
-                    Positioned.fill(
-                      child: IgnorePointer(child: ColoredBox(color: Colors.black.withValues(alpha: 0.14 * atras))),
-                    ),
-                    // El canto de lo que pasa por encima.
-                    if (encima > 0.001 && encima < 0.999)
-                      Positioned(
-                        left: -22,
-                        top: 0,
-                        bottom: 0,
-                        width: 22,
-                        child: IgnorePointer(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(colors: [
-                                Colors.black.withValues(alpha: 0),
-                                Colors.black.withValues(alpha: 0.10 * (1 - encima)),
-                              ]),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ]),
-                ),
-              );
-            },
-          ),
-        ),
-      );
-    });
+    return ValueListenableBuilder<int>(
+      valueListenable: mascara,
+      child: child,
+      builder: (context, m, hijo) => TickerMode(enabled: (m & (1 << indice)) != 0, child: hijo!),
+    );
   }
 }
 
@@ -384,14 +486,24 @@ class _VivaState extends State<_Viva> with AutomaticKeepAliveClientMixin {
   }
 }
 
-/// El PageView de la D: muelle propio (asienta rápido y sin rebote de goma) y, mientras el sobre
-/// se abre, los arrastres que nacen en su zona no mueven las páginas.
+/// La tira de la D: un `PageView`, como la app de siempre, con muelle propio (asienta rápido y sin
+/// rebote de goma) y dos añadidos:
+///  - mientras el sobre se abre, los arrastres que nacen en su zona no mueven las secciones;
+///  - con [precargar], mantiene construidas todas las secciones y no solo las vecinas, para que al
+///    deslizar ninguna se monte por el camino.
 class _PaginasConZona extends StatefulWidget {
-  const _PaginasConZona({required this.controlador, required this.zona, required this.alCambiar, required this.children});
+  const _PaginasConZona({
+    required this.controlador,
+    required this.zona,
+    required this.alCambiar,
+    required this.precargar,
+    required this.children,
+  });
 
   final PageController controlador;
   final Rect? zona;
   final ValueChanged<int> alCambiar;
+  final bool precargar;
   final List<Widget> children;
 
   @override
@@ -415,6 +527,8 @@ class _PaginasConZonaState extends State<_PaginasConZona> {
         controller: widget.controlador,
         physics: _bloqueado ? const NeverScrollableScrollPhysics() : const _FisicaSeda(parent: BouncingScrollPhysics()),
         allowImplicitScrolling: true,
+        // 1 = las vecinas (lo de `allowImplicitScrolling`); precargando, todas.
+        scrollCacheExtent: ScrollCacheExtent.viewport(widget.precargar ? (widget.children.length - 1).toDouble() : 1),
         onPageChanged: widget.alCambiar,
         children: widget.children,
       ),

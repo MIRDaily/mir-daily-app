@@ -18,6 +18,12 @@ class AccionesVersus extends ChangeNotifier {
 
   final VersusApi _api;
 
+  /// La sala por dentro, cuando una variante trae la suya. Null = la de siempre (`VersusRoomScreen`).
+  /// Hoy solo la pone la D · Seda, y solo con «Versus renovado» encendido en su Perfil; al irse la D
+  /// lo vuelve a dejar en null. Vale también para los enlaces de sala (QR, WhatsApp), que pasan por
+  /// aquí aunque la portada de Versus no esté montada.
+  Route<Object?> Function(String pin, VersusRoomState? inicial)? rutaSala;
+
   bool _creando = false;
   bool _uniendo = false;
   String? _error;
@@ -46,8 +52,11 @@ class AccionesVersus extends ChangeNotifier {
   Future<void> _abrirSala(NavigatorState navegador, VersusRoomState estado) async {
     var actual = estado;
     while (_vivo && navegador.mounted) {
+      final pin = actual.room.pin;
+      final inicial = actual;
       final otra = await navegador.push<Object?>(
-        MaterialPageRoute(builder: (_) => VersusRoomScreen(pin: actual.room.pin, initial: actual)),
+        rutaSala?.call(pin, inicial) ??
+            MaterialPageRoute(builder: (_) => VersusRoomScreen(pin: pin, initial: inicial)),
       );
       if (otra != true || !_vivo || !navegador.mounted) return;
       actual = await _api.createRoom();

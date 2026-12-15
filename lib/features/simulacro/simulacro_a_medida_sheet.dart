@@ -5,6 +5,7 @@ import '../../core/models/simulacro_a_medida.dart';
 import '../../core/responsive/adaptive_modal.dart';
 import '../../core/services/api_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../shared/animaciones/hoja_simulacro.dart';
 import '../../shared/sticker/sticker.dart';
 import 'simulacro_screen.dart';
 
@@ -48,7 +49,13 @@ Future<void> abrirSimulacroAMedida(BuildContext context) async {
       if (diseno == null) return;
       navigator.push(MaterialPageRoute(
         builder: (_) => SimulacroScreen(
-          aMedida: SimAMedida(questions: plan.questions, mode: mode, layout: diseno.$1, showSubject: diseno.$2),
+          aMedida: SimAMedida(
+            questions: plan.questions,
+            mode: mode,
+            layout: diseno.$1,
+            showSubject: diseno.$2,
+            prepared: plan.sessionId,
+          ),
         ),
       ));
   }
@@ -137,9 +144,9 @@ class _SimulacroAMedidaSheetState extends State<SimulacroAMedidaSheet> {
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
                 child: cargando
                     ? const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 36),
+                        padding: EdgeInsets.symmetric(vertical: 20),
                         child: Column(children: [
-                          CircularProgressIndicator(color: AppColors.primary),
+                          SizedBox(width: 220, child: HojaSimulacro()),
                           SizedBox(height: 14),
                           Text('Buscando dónde flojeas y armando la tanda…',
                               textAlign: TextAlign.center, style: TextStyle(color: kMuted, fontSize: 13)),

@@ -10,6 +10,8 @@ import 'package:http/testing.dart';
 import 'package:mirdaily_app/core/models/models.dart';
 import 'package:mirdaily_app/core/models/progress.dart';
 import 'package:mirdaily_app/core/models/simulacro_a_medida.dart';
+import 'package:mirdaily_app/core/models/simulacro_tirada.dart';
+import 'package:mirdaily_app/core/data/mir_weights.dart';
 import 'package:mirdaily_app/core/providers/progress_provider.dart';
 import 'package:mirdaily_app/core/providers/saved_questions_provider.dart';
 import 'package:mirdaily_app/core/services/api_service.dart';
@@ -45,6 +47,7 @@ Map<String, dynamic> _pregunta(int id) => {
     };
 
 Map<String, dynamic> _planJson({String coverage = 'mixed', int n = 30}) => {
+      'sessionId': 'tanda-preparada',
       'questions': [for (var i = 1; i <= n; i++) _pregunta(1000 + i)],
       'composition': [
         {'subjectName': 'Reumatología', 'count': 18},
@@ -65,6 +68,29 @@ class _ApiFalsa extends ApiService {
     final r = respuesta;
     if (r is PlanAMedida) return r;
     throw r;
+  }
+
+  final empezadas = <String?>[];
+
+  @override
+  Future<SimTirada> empezarSimulacro({
+    required String mode,
+    required bool showSubject,
+    List<int> subjectIds = const [],
+    List<int> topicIds = const [],
+    int? count,
+    List<MirAllocation>? weights,
+    String? prepared,
+    bool replace = false,
+  }) async {
+    empezadas.add(prepared);
+    return SimTirada(
+      sessionId: prepared!,
+      turn: 1,
+      mode: mode,
+      showSubject: showSubject,
+      questions: (respuesta as PlanAMedida).questions,
+    );
   }
 }
 
@@ -176,6 +202,9 @@ void main() {
         expect(find.text('Antes de empezar'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.tap(find.text('Clásico'));
+        // Ahora pasa por la entrada al examen, como el creador normal.
+        await _asentar(tester);
+        await _asentar(tester);
         await _asentar(tester);
 
         expect(find.text('Simulacro a tu medida'), findsOneWidget); // título de la pantalla
@@ -183,7 +212,10 @@ void main() {
         expect(find.text('1 de 30'), findsOneWidget);
         expect(find.textContaining('pregunta 1001', findRichText: true), findsWidgets);
         expect(api.pedidas, 1, reason: 'no se vuelve a sortear al empezar');
+        expect(api.empezadas, ['tanda-preparada'], reason: 'se juega la tanda que preparó /smart');
         expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 10));
       });
 
       testWidgets('sin datos suficientes: el aviso y el camino al creador normal', (tester) async {

@@ -3,25 +3,38 @@ import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+
+import '../../core/diseno/orden_nuevo.dart';
+import '../../core/diseno/piezas_orden.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/models/models.dart';
+import '../../core/models/simulacro_examen.dart';
+import '../../core/models/simulacro_tirada.dart';
 import '../../core/audio/background_music.dart';
 import '../../core/providers/progress_provider.dart';
 import '../../core/responsive/adaptive_modal.dart';
 import '../../core/responsive/breakpoints.dart';
 import '../../core/responsive/content_shell.dart';
 import '../../core/services/api_service.dart';
+import '../../core/services/haptics_service.dart';
+import '../../core/services/pantalla_encendida.dart';
 import '../../core/theme/app_theme.dart';
 import '../decks/widgets/save_to_deck.dart';
 import '../../core/models/reportes.dart';
 import '../../shared/report/report_button.dart';
 import '../../core/data/mir_weights.dart';
 import '../../shared/sticker/sticker.dart';
+import '../../shared/animaciones/entrada_simulacro.dart';
+import '../../shared/animaciones/morph_hoja.dart';
+import 'widgets/correccion.dart';
 import 'widgets/count_slider.dart';
+import 'widgets/examen.dart';
 import 'widgets/highlightable_statement.dart';
 import 'widgets/layout_mode_art.dart';
+import 'widgets/mapa_preguntas.dart';
 import 'widgets/subject_shortcuts.dart';
 import 'simulacro_historial_screen.dart';
 import '../../shared/widgets/pressable.dart';
@@ -63,15 +76,19 @@ class SimAMedida {
   final String layout; // classic | carousel
   final bool showSubject;
 
+  /// La tanda que `/smart` dejó preparada en el servidor. Con ella `/start` juega EXACTAMENTE esas preguntas.
+  final String? prepared;
+
   const SimAMedida({
     required this.questions,
     required this.mode,
     required this.layout,
     required this.showSubject,
+    this.prepared,
   });
 }
 
-class _SimulacroScreenState extends State<SimulacroScreen> {
+class _SimulacroScreenState extends State<SimulacroScreen> with WidgetsBindingObserver {
   String _phase = 'builder'; // builder | running | results
 
   /// La sesión en curso es un «Simulacro a tu medida». Al acabar se vuelve a Studio (donde está su
@@ -81,20 +98,23 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final t = widget.aMedida;
     if (t != null && t.questions.isNotEmpty) {
+      // La tanda ya viene elegida: se le pide al servidor que la guarde como tirada y se entra por la
+      // misma puerta que el creador (la entrada al examen y luego la primera pregunta).
       _aMedida = true;
-      _questions = t.questions;
-      _answers = List<int?>.filled(t.questions.length, null);
-      _results = List<SimResult?>.filled(t.questions.length, null);
-      _times = List<int?>.filled(t.questions.length, null);
       _mode = t.mode;
       _layout = t.layout;
       _showSubject = t.showSubject;
-      _sessionId = _genSessionId();
-      _phase = 'running';
+      _generating = true;
+      _cargaDetalle = '${t.questions.length} preguntas de tus puntos débiles';
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _ajustarMusica();
+        if (mounted) _empezarAMedida(t);
+      });
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _comprobarActivo();
       });
     }
   }
@@ -104,6 +124,47 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
   /// `SilencesBackgroundMusic` (que va por pantalla montada) y lleva la cuenta
   /// a mano al cambiar de fase.
   bool _musicaCallada = false;
+
+  /// Lo que depende de si se está respondiendo: la música y, en un examen, el reloj y la pantalla encendida.
+  void _alCambiarDeFase() {
+    _ajustarMusica();
+    final enExamen = _phase == 'running' && _relojExamen != null;
+    if (enExamen == (_ticExamen != null)) return;
+    PantallaEncendida.poner(enExamen);
+    if (enExamen) {
+      _quedan.value = _relojExamen!.restantes;
+      _ticExamen = Timer.periodic(const Duration(seconds: 1), (_) => _ticDeExamen());
+    } else {
+      _ticExamen?.cancel();
+      _ticExamen = null;
+      _reintento?.cancel();
+      _quitarAviso?.cancel();
+      _avisoTiempo.value = null;
+    }
+  }
+
+  void _ticDeExamen() {
+    final reloj = _relojExamen;
+    if (reloj == null || !mounted || _phase != 'running') return;
+    final antes = _quedan.value, ahora = reloj.restantes;
+    _quedan.value = ahora;
+    final aviso = avisoDeTiempo(antes, ahora);
+    if (aviso != null) {
+      _avisoTiempo.value = aviso;
+      HapticsService.medium();
+      _quitarAviso?.cancel();
+      _quitarAviso = Timer(const Duration(seconds: 7), () => _avisoTiempo.value = null);
+    }
+    if (ahora == 0 && !_sinTiempo) _acabarTiempo();
+  }
+
+  /// Cero: se cierra lo que hubiera encima (el mapa, una imagen, un aviso) y se corrige.
+  void _acabarTiempo() {
+    setState(() => _sinTiempo = true);
+    final ruta = ModalRoute.of(context);
+    if (ruta != null && !ruta.isCurrent) Navigator.of(context).popUntil((r) => r == ruta);
+    _handleFinish();
+  }
 
   /// La música que se calló, guardada para devolverla en [dispose]: ahí el árbol ya está
   /// desmontado y buscarla con `context.read` es una aserción («deactivated widget's ancestor»).
@@ -119,7 +180,42 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _apiGuardada ??= context.read<ApiService>();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState estado) {
+    // Al salir de la app (llamada, otra app, cierre) lo respondido ya está en el servidor.
+    if (_phase != 'running') return;
+    if (estado == AppLifecycleState.resumed) {
+      _reloj.start();
+      if (_relojExamen != null) {
+        // El examen ha seguido corriendo: se pone al día y se le pregunta la hora al servidor.
+        _ticDeExamen();
+        _sucio = true;
+        _guardarYa();
+      }
+    } else {
+      // Y el reloj del simulacro no cuenta lo que la app pasa en segundo plano.
+      _reloj.stop();
+      _guardarYa();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _guardado?.cancel();
+    _reintento?.cancel();
+    if (_phase == 'running') _guardarYa();
+    _morphFin?.cancel();
+    if (_ticExamen != null) PantallaEncendida.poner(false);
+    _ticExamen?.cancel();
+    _quitarAviso?.cancel();
+    _quedan.dispose();
+    _avisoTiempo.dispose();
     if (_musicaCallada) {
       _musicaCallada = false;
       // Salir del simulacro a medias también tiene que devolver la música.
@@ -143,24 +239,96 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
   List<int?> _times = [];
   bool _generating = false;
   String? _generationError;
+
+  /// Línea de detalle de la entrada al examen: cuántas preguntas y de cuántas
+  /// asignaturas se están pidiendo.
+  String _cargaDetalle = '';
+
+  /// Las preguntas ya han llegado y esperan a que la entrada termine para
+  /// pasar a la primera ([_empezarSimulacro]).
+  bool _preguntasListas = false;
+
+  /// El cuerpo de la pantalla: con él se pasa a sus coordenadas la hoja que
+  /// deja la entrada.
+  final GlobalKey _cuerpo = GlobalKey();
+
+  /// Mientras dura el morph de la hoja a la primera pregunta: de dónde sale
+  /// (en coordenadas del cuerpo) y en qué segundo se paró la hoja. Fuera del
+  /// morph, null: las fases cambian con un fundido normal.
+  Rect? _morphDesde;
+  double _morphT = 0;
+  Timer? _morphFin;
+
+  /// Número de la última petición de preguntas. Cancelar lo sube, así que la
+  /// respuesta de una petición cancelada llega con un número viejo y se tira.
+  int _peticion = 0;
   bool _finishing = false;
 
-  /// Id de la sesión de simulacro (uuid). Se envía a /check para que el backend
-  /// registre cada respuesta como pregunta hecha por el usuario.
+  /// Cuántas preguntas se pidieron: si el banco no daba para tantas, se avisa al empezar.
+  int _pedidas = 0;
+
+  // ---- Modo examen (core/models/simulacro_examen.dart) ----
+
+  /// La cuenta atrás. null en un simulacro normal.
+  RelojExamen? _relojExamen;
+  Timer? _ticExamen;
+  final ValueNotifier<int> _quedan = ValueNotifier(0);
+
+  /// «Queda 1 h»: se enseña unos segundos.
+  final ValueNotifier<String?> _avisoTiempo = ValueNotifier(null);
+  Timer? _quitarAviso;
+
+  /// Ha llegado a cero: ya no se puede contestar, solo falta la corrección (y si no hay red, se insiste).
+  bool _sinTiempo = false;
+  bool _sinTiempoSinRed = false;
+  Timer? _reintento;
+
+  /// Lo que se está preparando es un examen (para el rótulo de la entrada).
+  bool _preparandoExamen = false;
+
+  /// Netas, nota y tiempo de lo que se acaba de terminar.
+  ResumenSimulacro? _resumen;
+
+  /// Un examen que se cerró solo sin estar delante y cuya corrección aún no se ha visto aquí.
+  ExamenSinTiempo? _examenSinTiempo;
+  static const _claveExamenVisto = 'simulacro.examen-visto';
+
+  /// Id de la sesión de simulacro (uuid) que sortea el servidor, y su turno: sube cada vez que el simulacro
+  /// se continúa en algún sitio, y el servidor rechaza al que se quedó con el anterior (`stale_turn`).
   String? _sessionId;
+  int _turn = 0;
 
-  ApiService get _api => context.read<ApiService>();
+  ApiService get _api => _apiGuardada ?? context.read<ApiService>();
 
-  /// UUID v4 válido (formato que exige el backend).
-  static String _genSessionId() {
-    final r = Random();
-    final b = List<int>.generate(16, (_) => r.nextInt(256));
-    b[6] = (b[6] & 0x0f) | 0x40; // versión 4
-    b[8] = (b[8] & 0x3f) | 0x80; // variante
-    final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
-    return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-'
-        '${h.substring(16, 20)}-${h.substring(20)}';
-  }
+  /// El cliente, guardado para poder usarlo al cerrar la pantalla (en `dispose` ya no se puede buscar).
+  ApiService? _apiGuardada;
+
+  // ---- El mapa de preguntas y el borrador en el servidor ----
+
+  /// Posiciones marcadas para revisar.
+  Set<int> _flagged = {};
+
+  /// Pregunta que se está viendo (el servidor la guarda para continuar donde lo dejaste) y por cuál
+  /// arrancan los runners.
+  int _position = 0;
+  int _startIndex = 0;
+
+  /// Segundos de sesiones anteriores (al continuar) y reloj de esta. Suman el tiempo total del simulacro.
+  int _elapsedBase = 0;
+  final Stopwatch _reloj = Stopwatch();
+  int get _elapsedTotal => _elapsedBase + _reloj.elapsed.inSeconds;
+
+  /// El borrador se manda unos segundos después del último cambio, y siempre al salir de la app.
+  Timer? _guardado;
+  bool _guardando = false;
+  bool _sucio = false;
+
+  /// El simulacro que se dejó a medias (aviso en el creador).
+  SimActivo? _activo;
+  bool _reanudando = false;
+
+  /// El diseño (clásico o deslizar) no lo guarda el servidor: se recuerda en el dispositivo.
+  static const _claveDiseno = 'simulacro.layout';
 
   Future<void> _handleSubmit({
     required List<int> subjectIds,
@@ -170,45 +338,493 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
     required String layout,
     required bool showSubject,
     List<MirAllocation>? weights,
+    bool replace = false,
   }) async {
+    final reloj = Stopwatch()..start();
+    final asignaturas = subjectIds.length;
+    final mia = ++_peticion;
     setState(() {
       _generating = true;
+      _preguntasListas = false;
+      _preparandoExamen = false;
       _generationError = null;
       _layout = layout;
       _showSubject = showSubject;
+      _cargaDetalle = '$count ${count == 1 ? 'pregunta' : 'preguntas'}'
+          '${asignaturas > 1 ? ' de $asignaturas asignaturas' : ''}';
     });
+    _recordarDiseno(layout);
     try {
-      // Con reparto MIR se pide asignatura por asignatura con su cuota; sin
-      // él, una sola petición con el total.
-      final fetched = weights != null && weights.isNotEmpty
-          ? await _api.getSimulacroQuestionsWeighted(weights)
-          : await _api.getSimulacroQuestions(
-              subjectIds: subjectIds,
-              topicIds: topicIds,
-              count: count,
-            );
-      if (!mounted) return;
-      if (fetched.isEmpty) {
-        setState(() => _generationError =
-            'No se encontraron preguntas con esa selección. Prueba con otras asignaturas o temas.');
+      // El servidor sortea (con el reparto MIR, asignatura por asignatura con su cuota) y guarda la tirada:
+      // sin conexión no hay simulacro, pero con ella se puede continuar luego desde cualquier sitio.
+      final tirada = await _api.empezarSimulacro(
+        mode: mode,
+        showSubject: showSubject,
+        subjectIds: subjectIds,
+        topicIds: topicIds,
+        count: count,
+        weights: weights,
+        replace: replace,
+      );
+      // Cancelada mientras tanto: esta respuesta ya no le importa a nadie. Si el servidor ya la había
+      // guardado queda a medias y saldrá en el aviso de «tienes un simulacro a medias».
+      if (!mounted || mia != _peticion) return;
+      if (tirada.questions.isEmpty) {
+        await _sinDestello(reloj);
+        if (!mounted || mia != _peticion) return;
+        setState(() {
+          _generating = false;
+          _generationError =
+              'No se encontraron preguntas con esa selección. Prueba con otras asignaturas o temas.';
+        });
+        return;
+      }
+      // Aún no se empieza: la entrada al examen decide cuándo
+      // (`EntradaSimulacro.alTerminar` → [_empezarSimulacro]).
+      setState(() {
+        _aplicarTirada(tirada);
+        _preguntasListas = true;
+        _pedidas = weights == null || weights.isEmpty ? count : weights.fold<int>(0, (suma, a) => suma + a.count);
+      });
+    } on ApiException catch (e) {
+      if (!mounted || mia != _peticion) return;
+      if (e.code == 'active_exists') {
+        // Ya hay uno a medias: se pregunta qué hacer con él.
+        setState(() => _generating = false);
+        final activo = e.data?['active'];
+        await _ofrecerContinuarODescartar(
+          activo is Map ? SimActivo.fromJson(Map<String, dynamic>.from(activo)) : null,
+          alDescartar: () => _handleSubmit(
+            subjectIds: subjectIds,
+            topicIds: topicIds,
+            count: count,
+            mode: mode,
+            layout: layout,
+            showSubject: showSubject,
+            weights: weights,
+            replace: true,
+          ),
+        );
+        return;
+      }
+      await _sinDestello(reloj);
+      if (!mounted || mia != _peticion) return;
+      setState(() {
+        _generating = false;
+        _generationError = 'No se pudieron cargar las preguntas: ${e.message}';
+      });
+    } catch (e) {
+      if (!mounted || mia != _peticion) return;
+      await _sinDestello(reloj);
+      if (!mounted || mia != _peticion) return;
+      setState(() {
+        _generating = false;
+        _generationError = 'No se pudieron cargar las preguntas: $e';
+      });
+    }
+  }
+
+  /// «Modo examen» en el creador: primero, la página que dice a qué hora se acabaría.
+  Future<void> _pedirExamen() async {
+    if (_generating || _reanudando) return;
+    if (await confirmarExamen(context) && mounted) await _empezarExamen();
+  }
+
+  Future<void> _empezarExamen({bool replace = false}) async {
+    final reloj = Stopwatch()..start();
+    final mia = ++_peticion;
+    setState(() {
+      _generating = true;
+      _preparandoExamen = true;
+      _preguntasListas = false;
+      _generationError = null;
+      _cargaDetalle = '$kPreguntasExamen preguntas · ${formatoQueda(kSegundosExamen)}';
+    });
+    String? error;
+    try {
+      final tirada = await _api.empezarExamen(replace: replace);
+      if (!mounted || mia != _peticion) {
+        // Se canceló mientras llegaba: que no se quede un examen corriendo sin nadie.
+        _tirarExamen(tirada.sessionId);
         return;
       }
       setState(() {
-        _questions = fetched;
-        _answers = List<int?>.filled(fetched.length, null);
-        _results = List<SimResult?>.filled(fetched.length, null);
-        _times = List<int?>.filled(fetched.length, null);
-        _mode = mode;
-        _sessionId = _genSessionId();
-        _phase = 'running';
+        _aplicarTirada(tirada);
+        _preguntasListas = true;
       });
-      _ajustarMusica();
+      return;
+    } on ApiException catch (e) {
+      if (!mounted || mia != _peticion) return;
+      if (e.code == 'active_exists') {
+        setState(() => _generating = false);
+        final activo = e.data?['active'];
+        await _ofrecerContinuarODescartar(
+          activo is Map ? SimActivo.fromJson(Map<String, dynamic>.from(activo)) : null,
+          alDescartar: () => _empezarExamen(replace: true),
+        );
+        return;
+      }
+      error = e.message;
+    } catch (_) {
+      error = 'comprueba la conexión';
+    }
+    await _sinDestello(reloj);
+    if (!mounted || mia != _peticion) return;
+    setState(() => _generating = false);
+    _avisar('No se pudo empezar el examen: $error');
+  }
+
+  void _tirarExamen(String sessionId) {
+    _apiGuardada
+        ?.terminarSimulacro(
+          sessionId: sessionId,
+          turn: 0,
+          answers: const [],
+          elapsedSeconds: 0,
+          flaggedQuestionIds: const [],
+          abandoned: true,
+        )
+        .then<void>((_) {}, onError: (_) {}); // si no llega, saldrá en el aviso del creador
+  }
+
+  /// «A tu medida»: la tanda ya está preparada en el servidor; `/start` la convierte en tirada.
+  Future<void> _empezarAMedida(SimAMedida t) async {
+    final mia = ++_peticion;
+    try {
+      final tirada = await _api.empezarSimulacro(
+        mode: t.mode,
+        showSubject: t.showSubject,
+        prepared: t.prepared,
+      );
+      if (!mounted || mia != _peticion) return;
+      if (tirada.questions.isEmpty) return _falloAlEmpezarAMedida('no hay preguntas en la tanda');
+      setState(() {
+        _aplicarTirada(tirada);
+        _preguntasListas = true;
+      });
+    } on ApiException catch (e) {
+      if (!mounted || mia != _peticion) return;
+      if (e.code == 'active_exists') {
+        setState(() => _generating = false);
+        final activo = e.data?['active'];
+        await _ofrecerContinuarODescartar(
+          activo is Map ? SimActivo.fromJson(Map<String, dynamic>.from(activo)) : null,
+          alDescartar: () async {
+            setState(() => _generating = true);
+            try {
+              final tirada = await _api.empezarSimulacro(
+                mode: t.mode,
+                showSubject: t.showSubject,
+                prepared: t.prepared,
+                replace: true,
+              );
+              if (!mounted) return;
+              setState(() {
+                _aplicarTirada(tirada);
+                _preguntasListas = true;
+              });
+            } catch (e) {
+              _falloAlEmpezarAMedida(e);
+            }
+          },
+          alCancelar: () => Navigator.of(context).maybePop(),
+        );
+        return;
+      }
+      _falloAlEmpezarAMedida(e);
     } catch (e) {
+      if (!mounted || mia != _peticion) return;
+      _falloAlEmpezarAMedida(e);
+    }
+  }
+
+  /// «A tu medida» no tiene creador al que volver: se avisa y se sale a Studio.
+  void _falloAlEmpezarAMedida(Object e) {
+    if (!mounted) return;
+    setState(() => _generating = false);
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+      content: Text('No se pudo preparar tu simulacro: ${e is ApiException ? e.message : e}'),
+      behavior: SnackBarBehavior.floating,
+    ));
+    Navigator.of(context).maybePop();
+  }
+
+  /// Pone una tirada del servidor (recién sorteada o continuada) en las listas de la pantalla.
+  void _aplicarTirada(SimTirada t) {
+    final base = restaurarBorrador(
+      questions: t.questions,
+      borrador: t.answers,
+      corregidas: t.results,
+    );
+    _questions = t.questions;
+    _answers = base.answers;
+    _results = base.results;
+    _times = base.times;
+    _mode = t.mode;
+    _showSubject = t.showSubject;
+    _sessionId = t.sessionId;
+    _turn = t.turn;
+    _flagged = marcasDesdeIds(t.questions, t.flaggedQuestionIds);
+    _startIndex = t.position.clamp(0, t.questions.isEmpty ? 0 : t.questions.length - 1);
+    _position = _startIndex;
+    _elapsedBase = t.elapsedSeconds;
+    final quedan = t.remainingSeconds;
+    _relojExamen = quedan == null ? null : RelojExamen(quedan);
+    // Un examen va siempre con cada pregunta entera en una pantalla, como el cuadernillo.
+    if (quedan != null) _layout = 'classic';
+    _sinTiempo = false;
+    _sinTiempoSinRed = false;
+    _resumen = null;
+    _pedidas = 0;
+    _reloj
+      ..reset()
+      ..stop();
+    _sucio = false;
+  }
+
+  Future<void> _recordarDiseno(String layout) async {
+    try {
+      (await SharedPreferences.getInstance()).setString(_claveDiseno, layout);
+    } catch (_) {}
+  }
+
+  Future<String> _disenoRecordado() async {
+    try {
+      final v = (await SharedPreferences.getInstance()).getString(_claveDiseno);
+      return v == 'carousel' ? 'carousel' : 'classic';
+    } catch (_) {
+      return 'classic';
+    }
+  }
+
+  // ---- Simulacro a medias ----
+
+  Future<void> _comprobarActivo() async {
+    try {
+      final (:activo, :sinTiempo) = await _api.simulacroActivo();
+      final visto = sinTiempo == null ? null : (await SharedPreferences.getInstance()).getString(_claveExamenVisto);
+      if (!mounted || _phase != 'builder') return;
+      setState(() {
+        _activo = activo != null && activo.mereceAviso ? activo : null;
+        _examenSinTiempo = sinTiempo?.sessionId == visto ? null : sinTiempo;
+      });
+    } catch (_) {
+      // Sin conexión no hay aviso: el creador sigue funcionando igual.
+    }
+  }
+
+  /// La corrección de ese examen ya se ha visto (o se ha cerrado su aviso): no se vuelve a avisar.
+  Future<void> _marcarExamenVisto(String sessionId) async {
+    if (mounted && _examenSinTiempo != null) setState(() => _examenSinTiempo = null);
+    try {
+      (await SharedPreferences.getInstance()).setString(_claveExamenVisto, sessionId);
+    } catch (_) {}
+  }
+
+  void _verExamenSinTiempo(ExamenSinTiempo e) {
+    _marcarExamenVisto(e.sessionId);
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => RepasoSimulacroScreen(
+        session: SimSession(
+          id: e.sessionId,
+          mode: 'deferred',
+          totalQuestions: e.total,
+          correctCount: e.correct,
+          wrongCount: e.wrong,
+          blankCount: e.blank,
+          timeSpentSeconds: kSegundosExamen,
+          finishedAt: e.finishedAt,
+          kind: 'exam',
+          netas: e.netas,
+          nota: e.nota,
+        ),
+      ),
+    ));
+  }
+
+  /// Continúa el simulacro a medias: sube el turno y trae el borrador y lo ya corregido.
+  Future<void> _reanudar(String sessionId) async {
+    if (_reanudando) return;
+    setState(() => _reanudando = true);
+    try {
+      final tirada = await _api.reanudarSimulacro(sessionId);
+      final layout = await _disenoRecordado();
       if (!mounted) return;
-      setState(() => _generationError =
-          'No se pudieron cargar las preguntas: ${e is ApiException ? e.message : e}');
-    } finally {
-      if (mounted) setState(() => _generating = false);
+      setState(() {
+        _layout = layout;
+        _aplicarTirada(tirada);
+        _activo = null;
+        _examenSinTiempo = null;
+        _generationError = null;
+        _phase = 'running';
+        _reanudando = false;
+      });
+      _reloj.start();
+      _alCambiarDeFase();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _reanudando = false;
+        if (e.code == 'closed' || e.code == 'not_found') _activo = null;
+      });
+      if (e.code == 'closed' || e.code == 'not_found') {
+        _avisar('Ese simulacro ya no se puede continuar.');
+        _comprobarActivo(); // si era un examen que se quedó sin tiempo, sale su aviso
+      } else {
+        _avisar('No se pudo continuar el simulacro: ${e.message}');
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _reanudando = false);
+      _avisar('No se pudo continuar el simulacro. Comprueba la conexión.');
+    }
+  }
+
+  /// Descarta el simulacro a medias (sin historial ni bono; lo respondido sí cuenta para tus estadísticas).
+  Future<void> _descartarActivo(SimActivo activo) async {
+    final seguro = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        surfaceTintColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(activo.esExamen ? '¿Descartar el examen?' : '¿Descartar el simulacro?'),
+        content: const Text('Lo que respondiste cuenta en tus estadísticas, pero no podrás continuarlo ni entrará '
+            'en el historial.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('No')),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Sí, descartar'),
+          ),
+        ],
+      ),
+    );
+    if (seguro != true || !mounted) return;
+    try {
+      await _api.terminarSimulacro(
+        sessionId: activo.sessionId,
+        turn: 0,
+        answers: const [],
+        elapsedSeconds: 0,
+        flaggedQuestionIds: const [],
+        abandoned: true,
+      );
+      if (mounted) setState(() => _activo = null);
+    } catch (e) {
+      _avisar('No se pudo descartar: ${e is ApiException ? e.message : e}');
+    }
+  }
+
+  void _avisar(String texto) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+      content: Text(texto),
+      behavior: SnackBarBehavior.floating,
+    ));
+  }
+
+  /// El servidor dice que ya hay uno a medias al empezar otro: continuarlo, descartarlo y seguir, o dejarlo.
+  Future<void> _ofrecerContinuarODescartar(
+    SimActivo? activo, {
+    required Future<void> Function() alDescartar,
+    VoidCallback? alCancelar,
+  }) async {
+    final eleccion = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        surfaceTintColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(activo?.esExamen ?? false ? 'Tienes un examen en marcha' : 'Tienes un simulacro a medias'),
+        content: Text(
+          activo == null
+              ? 'Solo puedes tener uno abierto. ¿Lo continúas o empiezas uno nuevo?'
+              : 'Llevas ${activo.answered} de ${activo.total} contestadas. Solo puedes tener uno abierto: '
+                  '¿lo continúas o empiezas uno nuevo?',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, 'cancelar'), child: const Text('Ahora no')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'descartar'),
+            child: const Text('Descartar y empezar'),
+          ),
+          if (activo != null)
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, 'continuar'), child: const Text('Continuar')),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    switch (eleccion) {
+      case 'continuar':
+        if (activo != null) {
+          // «A tu medida» no tiene creador: se retira y se entra en el test.
+          setState(() {
+            _generating = false;
+            _aMedida = false;
+          });
+          await _reanudar(activo.sessionId);
+        }
+      case 'descartar':
+        await alDescartar();
+      default:
+        alCancelar?.call();
+    }
+  }
+
+  /// La entrada sale en cuanto se pulsa «Generar»: si el servidor falla al
+  /// instante, se deja ver un momento para que no parezca un parpadeo.
+  Future<void> _sinDestello(Stopwatch reloj) async {
+    const minimo = Duration(milliseconds: 600);
+    final falta = minimo - reloj.elapsed;
+    if (falta > Duration.zero) await Future<void>.delayed(falta);
+  }
+
+  /// «Cancelar» del aviso de que la entrada tarda: vuelve al creador con todo
+  /// lo elegido. La petición no se puede cortar, pero su respuesta se tira.
+  void _cancelarGeneracion() {
+    if (!_generating) return;
+    if (_aMedida) {
+      _peticion++;
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() {
+      _peticion++;
+      _generating = false;
+      _preguntasListas = false;
+    });
+  }
+
+  /// Fin de la entrada al examen: a la primera pregunta. La pantalla funde
+  /// (el `AnimatedSwitcher` de `build`) mientras la hoja viene a la cámara.
+  void _empezarSimulacro(SalidaHoja? hoja) {
+    if (!mounted || _phase != 'builder' || !_preguntasListas) return;
+    Rect? desde;
+    final cuerpo = _cuerpo.currentContext?.findRenderObject();
+    if (hoja != null && cuerpo is RenderBox && cuerpo.hasSize) {
+      desde = cuerpo.globalToLocal(hoja.rect.topLeft) & hoja.rect.size;
+    }
+    setState(() {
+      _phase = 'running';
+      _generating = false;
+      _preguntasListas = false;
+      _morphDesde = desde;
+      _morphT = hoja?.t ?? 0;
+    });
+    _reloj.start();
+    _alCambiarDeFase();
+    if (_pedidas > _questions.length) {
+      _avisar('Con esa selección solo hay ${_questions.length} de las $_pedidas preguntas que pediste.');
+    }
+    // Acabado el morph, las fases vuelven al fundido normal. `MorphHoja` deja
+    // el mismo árbol con o sin morph, así que la pregunta no se vuelve a montar.
+    _morphFin?.cancel();
+    if (desde != null) {
+      _morphFin = Timer(kDuracionMorphHoja + const Duration(milliseconds: 100), () {
+        if (mounted) setState(() => _morphDesde = null);
+      });
     }
   }
 
@@ -221,6 +837,7 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
       _answers[qIndex] = optIndex;
       _times[qIndex] = timeSpent;
     });
+    _marcarSucio();
   }
 
   /// Manda al servidor la respuesta de UNA pregunta y guarda su corrección.
@@ -239,12 +856,15 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
           'selectedIndex': (answer == null || answer < 0) ? null : answer,
           if (_times[qIndex] != null) 'timeSpent': _times[qIndex],
         }
-      ], sessionId: _sessionId);
+      ], sessionId: _sessionId, turn: _turn);
       if (!mounted || res.isEmpty) return;
       setState(() => _results[qIndex] = res.first);
-    } catch (_) {
+    } on ApiException catch (e) {
+      if (e.code == 'stale_turn') _otroSitio();
       // Sin conexión no se corrige, pero la respuesta queda apuntada y el
-      // envío diferido del final la recogerá igual.
+      // envío del final la recogerá igual.
+    } catch (_) {
+      // Ídem.
     }
   }
 
@@ -257,54 +877,244 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
       _answers[qIndex] = -1;
       _times[qIndex] = timeSpent;
     });
+    _marcarSucio();
+  }
+
+  // ---- Mapa de preguntas ----
+
+  void _toggleFlag(int qIndex) {
+    setState(() {
+      if (!_flagged.remove(qIndex)) _flagged.add(qIndex);
+    });
+    HapticFeedback.selectionClick();
+    _marcarSucio();
+  }
+
+  /// La pregunta que se está viendo: se guarda para continuar justo ahí.
+  void _alCambiarDePregunta(int qIndex) {
+    _position = qIndex;
+    _marcarSucio();
+  }
+
+  Future<int?> _abrirMapa(int actual) {
+    return abrirMapaPreguntas(
+      context,
+      answers: _answers,
+      marcas: _flagged,
+      actual: actual,
+      quedan: _relojExamen == null ? null : _quedan,
+      aciertos: _mode == 'immediate' ? [for (final r in _results) r == null || r.isBlank ? null : r.isCorrect] : null,
+    );
+  }
+
+  // ---- Borrador en el servidor ----
+
+  List<int> get _idsMarcados => [
+        for (final i in _flagged)
+          if (i >= 0 && i < _questions.length) _questions[i].id
+      ];
+
+  void _marcarSucio() {
+    _sucio = true;
+    _guardado?.cancel();
+    _guardado = Timer(const Duration(seconds: 2), _guardarYa);
+  }
+
+  /// Manda el borrador (respuestas, posición, reloj y marcas). Solo si hay algo nuevo y no hay otro envío en
+  /// camino; si falla, se reintenta solo y, en cualquier caso, va todo otra vez al terminar.
+  Future<void> _guardarYa() async {
+    final sesion = _sessionId;
+    if (!_sucio || _guardando || sesion == null || _turn == 0 || _questions.isEmpty) return;
+    final api = _apiGuardada;
+    if (api == null) return;
+    _guardando = true;
+    _sucio = false;
+    var fallo = false;
+    try {
+      final quedan = await api.guardarBorradorSimulacro(
+        sessionId: sesion,
+        turn: _turn,
+        answers: borradorParaEnviar(questions: _questions, answers: _answers, times: _times),
+        position: _position,
+        elapsedSeconds: _elapsedTotal,
+        flaggedQuestionIds: _idsMarcados,
+      );
+      if (quedan != null) _relojExamen?.poner(quedan);
+    } on ApiException catch (e) {
+      if (e.code == 'stale_turn') {
+        _otroSitio();
+      } else if (e.code == 'closed' || e.code == 'not_found') {
+        // Se cerró por otro lado (terminado en otro sitio, o un examen sin tiempo): si hay corrección, se
+        // enseña; si no, [_handleFinish] avisa y vuelve al creador.
+        if (mounted) _handleFinish();
+      } else {
+        fallo = true;
+      }
+    } catch (_) {
+      fallo = true;
+    } finally {
+      _guardando = false;
+    }
+    if (fallo) {
+      // Sin conexión: se insiste de vez en cuando, sin machacar la red.
+      _sucio = true;
+      _guardado?.cancel();
+      if (mounted) _guardado = Timer(const Duration(seconds: 15), _guardarYa);
+    } else if (_sucio && mounted) {
+      _marcarSucio(); // cambió algo mientras se enviaba
+    }
+  }
+
+  /// Se ha continuado el simulacro en otro dispositivo: este se queda de solo lectura y se sale.
+  bool _otroSitioAvisado = false;
+  void _otroSitio() {
+    if (_otroSitioAvisado || !mounted) return;
+    _otroSitioAvisado = true;
+    _guardado?.cancel();
+    _sucio = false;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        surfaceTintColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Has seguido este simulacro en otro sitio'),
+        content: const Text(
+          'Lo continuaste desde otro dispositivo, así que aquí ya no se puede seguir. '
+          'Lo que respondiste allí está guardado.',
+        ),
+        actions: [
+          ElevatedButton(onPressed: () => Navigator.pop(ctx), child: const Text('Entendido')),
+        ],
+      ),
+    ).then((_) {
+      _otroSitioAvisado = false;
+      if (mounted) _volverAlCreador();
+    });
+  }
+
+  // ---- Terminar ----
+
+  /// «Terminar» desde el test: si quedan preguntas sin contestar o marcadas, se avisa antes (con el mapa a un
+  /// toque), para no acabar el examen por un descuido.
+  Future<void> _pedirTerminar() async {
+    final r = ResumenMapa.de(_answers, _flagged);
+    final examen = _relojExamen;
+    // En un examen se pregunta siempre: lo que queda de tiempo ya no se recupera.
+    if (r.sinResponder == 0 && r.marcadas == 0 && examen == null) return _handleFinish();
+    final partes = <String>[
+      if (r.sinResponder > 0) '${r.sinResponder} sin contestar',
+      if (r.marcadas > 0) '${r.marcadas} ${r.marcadas == 1 ? 'marcada' : 'marcadas'} para revisar',
+    ];
+    final texto = [
+      if (partes.isNotEmpty) 'Tienes ${partes.join(' y ')}.',
+      if (r.sinResponder > 0) 'Lo que dejes sin contestar cuenta como en blanco (no penaliza).',
+      if (examen != null) 'Tiempo que te queda: ${formatoQueda(examen.restantes)}.',
+    ].join(' ');
+    final seguir = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        surfaceTintColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(examen == null ? '¿Terminar el simulacro?' : '¿Terminar el examen?'),
+        content: Text(texto),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Seguir revisando')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Terminar')),
+        ],
+      ),
+    );
+    if (seguir == true && mounted) await _handleFinish();
   }
 
   Future<void> _handleFinish() async {
-    if (_mode == 'deferred') {
-      setState(() => _finishing = true);
-      try {
-        final payload = [
-          for (var i = 0; i < _questions.length; i++)
-            {
-              'questionId': _questions[i].id,
-              // -1 (o sin responder) => en blanco (null) para el backend.
-              'selectedIndex':
-                  (_answers[i] == null || _answers[i]! < 0) ? null : _answers[i],
-              if (_times[i] != null) 'timeSpent': _times[i],
-            }
-        ];
-        final res = await _api.checkSimulacro(payload, sessionId: _sessionId);
-        final byId = {for (final r in res) r.questionId: r};
-        if (mounted) {
-          setState(() =>
-              _results = [for (final q in _questions) byId[q.id]]);
-        }
-      } catch (_) {
-        // Mostramos la rejilla igualmente (sin corrección).
-      } finally {
-        if (mounted) setState(() => _finishing = false);
+    final sesion = _sessionId;
+    if (sesion == null || _finishing) return;
+    _guardado?.cancel();
+    _reintento?.cancel();
+    final examen = _relojExamen;
+    // Antes de mandarlo: lo que tarde en corregirse no es tiempo de examen.
+    final usados = examen == null ? null : kSegundosExamen - examen.restantes;
+    setState(() => _finishing = true);
+    final SimCierre cierre;
+    try {
+      // Una sola llamada: manda las últimas respuestas, cierra el simulacro (historial, XP, bono y
+      // desafíos) y trae la corrección entera. Si falla, no se pierde nada: sigue guardado y se reintenta.
+      cierre = await _api.terminarSimulacro(
+        sessionId: sesion,
+        turn: _turn,
+        answers: borradorParaEnviar(questions: _questions, answers: _answers, times: _times),
+        elapsedSeconds: _elapsedTotal,
+        flaggedQuestionIds: _idsMarcados,
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _finishing = false);
+      if (e.code == 'stale_turn') return _otroSitio();
+      if (e.code == 'closed' || e.code == 'not_found') {
+        _avisar(_sinTiempo
+            ? 'Se acabó el tiempo sin ninguna pregunta contestada: este examen no se guarda.'
+            : 'Este simulacro ya estaba cerrado.');
+        return _volverAlCreador();
       }
+      if (_sinTiempo) return _reintentarCorreccion();
+      _avisar('No se pudo terminar: ${e.message}. Tus respuestas siguen aquí; inténtalo de nuevo.');
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _finishing = false);
+      if (_sinTiempo) return _reintentarCorreccion();
+      _avisar('No se pudo terminar: comprueba la conexión. Tus respuestas siguen aquí; inténtalo de nuevo.');
+      return;
     }
-    if (mounted) setState(() => _phase = 'results');
-    _ajustarMusica();
+    if (!mounted) return;
+    final porId = {for (final r in cierre.results) r.questionId: r};
+    _reloj.stop();
+    setState(() {
+      _results = [for (var i = 0; i < _questions.length; i++) porId[_questions[i].id] ?? _results[i]];
+      // Lo que se corrigió es lo que tenía el servidor: si se terminó en otro dispositivo, manda eso y no lo
+      // que se hubiera tocado aquí después.
+      for (var i = 0; i < _questions.length; i++) {
+        final r = _results[i];
+        if (r != null) _answers[i] = r.isBlank ? -1 : (r.selectedIndex ?? _answers[i]);
+      }
+      _finishing = false;
+      final sinTiempo = examen != null && (cierre.timeUp || _sinTiempo);
+      _resumen = cierre.netas == null && examen == null
+          ? null
+          : ResumenSimulacro(
+              examen: examen != null,
+              sinTiempo: sinTiempo,
+              netas: cierre.netas,
+              nota: cierre.nota,
+              puntuables: cierre.total,
+              segundos: sinTiempo ? kSegundosExamen : usados,
+            );
+      _relojExamen = null;
+      _phase = 'results';
+    });
+    if (cierre.timeUp) _marcarExamenVisto(sesion);
+    _sessionId = null;
+    _turn = 0;
+    _alCambiarDeFase();
 
-    // Guarda el simulacro en el historial. Igual que en la web es
-    // "best-effort": el backend solo lo guarda de verdad si hay >=50
-    // respuestas persistidas, y un fallo de red aquí no debe estropear la
-    // pantalla de resultados que el usuario ya está viendo.
-    final sessionId = _sessionId;
-    if (sessionId != null) {
-      _api.finishSimulacro(sessionId, _mode).catchError((_) {});
-    }
-
-    // El servidor ya ha sumado el XP del simulacro dentro de esas llamadas:
+    // El servidor ya ha sumado el XP del simulacro dentro de esa llamada:
     // basta con releer el progreso. Y aquí se acaba la actividad, así que aquí
     // se abre el permiso de celebrar: si el usuario ha subido de nivel a mitad
     // del test, la tarjeta ha esperado hasta ahora.
-    if (mounted) {
-      final progreso = context.read<ProgressProvider>();
-      progreso.refresh().whenComplete(progreso.permitirCelebracion);
-    }
+    final progreso = context.read<ProgressProvider>();
+    progreso.refresh().whenComplete(progreso.permitirCelebracion);
+  }
+
+  /// Sin tiempo y sin red: se insiste solo hasta que llegue la corrección (o se salga).
+  void _reintentarCorreccion() {
+    setState(() => _sinTiempoSinRed = true);
+    _reintento?.cancel();
+    _reintento = Timer(const Duration(seconds: 5), () {
+      if (mounted && _phase == 'running') _handleFinish();
+    });
   }
 
   /// «Crear otro» desde los resultados: el «a tu medida» no tiene creador aquí, se vuelve a Studio.
@@ -317,21 +1127,38 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
   }
 
   void _handleRestart() {
+    _guardado?.cancel();
+    _reloj
+      ..reset()
+      ..stop();
     setState(() {
       _aMedida = false;
       _questions = [];
       _answers = [];
       _results = [];
       _times = [];
+      _flagged = {};
+      _sessionId = null;
+      _turn = 0;
+      _sucio = false;
+      _relojExamen = null;
+      _sinTiempo = false;
+      _sinTiempoSinRed = false;
+      _resumen = null;
       _generationError = null;
       _finishing = false;
       _phase = 'builder';
     });
-    _ajustarMusica();
+    _alCambiarDeFase();
+    _comprobarActivo();
   }
+
+  /// Vuelve al creador sin tocar el servidor (lo que hubiera guardado, guardado queda).
+  void _volverAlCreador() => _handleRestart();
 
   /// Insignia del modo de corrección (va en el AppBar durante el test).
   Widget _modeBadge() {
+    if (_relojExamen != null) return RelojDeExamen(quedan: _quedan);
     final immediate = _mode == 'immediate';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
@@ -373,13 +1200,20 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
         onSelect: _handleSelect,
         onBlank: _handleBlank,
         onCheck: _handleCheck,
-        onFinish: _handleFinish,
+        onFinish: _pedirTerminar,
         onExit: _exitRunning,
+        initialIndex: _startIndex,
+        times: _times,
+        flagged: _flagged,
+        onToggleFlag: _toggleFlag,
+        onPosition: _alCambiarDePregunta,
+        onOpenMap: _abrirMapa,
       );
     }
     return _SimRunnerClassic(
       questions: _questions,
       mode: _mode,
+      examen: _relojExamen != null,
       showSubject: _showSubject,
       answers: _answers,
       results: _results,
@@ -387,45 +1221,139 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
       onSelect: _handleSelect,
       onBlank: _handleBlank,
       onCheck: _handleCheck,
-      onFinish: _handleFinish,
+      onFinish: _pedirTerminar,
       onExit: _exitRunning,
+      initialIndex: _startIndex,
+      times: _times,
+      flagged: _flagged,
+      onToggleFlag: _toggleFlag,
+      onPosition: _alCambiarDePregunta,
+      onOpenMap: _abrirMapa,
     );
   }
 
-  /// Aviso de salida durante el test (por si fue un despiste). Devuelve true
-  /// si el usuario confirma salir.
+  /// El test y, en un examen, lo que va por encima: los avisos de tiempo y la tapa de cuando se acaba.
+  Widget _enMarcha() => Stack(
+        fit: StackFit.expand,
+        children: [
+          _runner(),
+          AvisoDeTiempo(aviso: _avisoTiempo),
+          if (_sinTiempo) TiempoAgotado(sinRed: _sinTiempoSinRed, onSalir: _volverAlCreador),
+        ],
+      );
+
+  /// Aviso de salida durante el test. Salir ya no pierde nada: se puede dejar a medias (queda guardado 7 días
+  /// y se continúa desde cualquier dispositivo) o descartar. Devuelve true si se ha salido.
   Future<bool> _confirmExit() async {
-    final r = await showDialog<bool>(
+    // Sin tiempo ya no hay nada que decidir: o se está corrigiendo o, sin red, lo corrige el servidor solo.
+    if (_sinTiempo) return _sinTiempoSinRed;
+    final examen = _relojExamen;
+    final r = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => examen != null ? _dialogoSalirDelExamen(ctx, examen.restantes) : AlertDialog(
         backgroundColor: AppColors.surface,
         surfaceTintColor: AppColors.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('¿Salir del simulacro?'),
         content: const Text(
-          'Perderás el progreso de este test. ¿Seguro que quieres salir?',
+          'Puedes dejarlo a medias y continuarlo luego, desde aquí o desde otro dispositivo '
+          '(se guarda 7 días). O descartarlo.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () => Navigator.pop(ctx, 'seguir'),
             child: const Text('Seguir en el test'),
           ),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(ctx, 'descartar'),
+            child: const Text('Descartar'),
+          ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.error,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Salir'),
+            onPressed: () => Navigator.pop(ctx, 'guardar'),
+            child: const Text('Guardar y salir'),
           ),
         ],
       ),
     );
-    return r ?? false;
+    if (r == 'guardar') {
+      _guardado?.cancel();
+      _sucio = true;
+      // Si había un envío en camino, se espera a que acabe para mandar el último estado.
+      for (var i = 0; i < 30 && _guardando; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      await _guardarYa();
+      _guardado?.cancel();
+      return !_sucio || await _salirSinGuardar();
+    }
+    if (r == 'descartar') {
+      final sesion = _sessionId;
+      if (sesion != null) {
+        try {
+          await _api.terminarSimulacro(
+            sessionId: sesion,
+            turn: _turn,
+            answers: borradorParaEnviar(questions: _questions, answers: _answers, times: _times),
+            elapsedSeconds: _elapsedTotal,
+            flaggedQuestionIds: _idsMarcados,
+            abandoned: true,
+          );
+        } catch (_) {
+          // Si no llega, queda a medias y se podrá descartar desde el aviso del creador.
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /// En un examen, salir no para el reloj. Descartarlo no se ofrece aquí (está en el aviso del creador): un toque
+  /// de más no puede tirar cuatro horas.
+  Widget _dialogoSalirDelExamen(BuildContext ctx, int quedan) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        surfaceTintColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('El reloj no se para'),
+        content: Text(
+          'El examen acaba ${aLas(quedan)} ${horaDeFin(quedan)}, dentro de ${formatoQueda(quedan)}, estés o no en él. Puedes '
+          'volver hasta entonces; después se corrige con lo que hayas contestado.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, 'guardar'), child: const Text('Salir')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, 'seguir'), child: const Text('Seguir en el examen')),
+        ],
+      );
+
+  /// «Guardar y salir» sin conexión: no se puede prometer que esté guardado, así que se dice y se elige.
+  Future<bool> _salirSinGuardar() async {
+    if (!mounted) return true;
+    final salir = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        surfaceTintColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('No se ha podido guardar'),
+        content: const Text(
+          'Parece que no hay conexión. Si sales ahora, pierdes lo que has respondido desde el último guardado.',
+        ),
+        actions: [
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Salir igualmente'),
+          ),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Seguir en el test')),
+        ],
+      ),
+    );
+    if (salir != true) _marcarSucio();
+    return salir == true;
   }
 
   Future<void> _exitRunning() async {
-    if (await _confirmExit()) _handleRestart();
+    if (await _confirmExit() && mounted) _volverAlCreador();
   }
 
   @override
@@ -434,21 +1362,48 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
       canPop: _phase != 'running',
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
-        if (await _confirmExit() && mounted) _handleRestart();
+        if (await _confirmExit() && mounted) _volverAlCreador();
       },
       child: Scaffold(
         backgroundColor: AppColors.background,
-        appBar: AppBar(
+        // Con la cabecera compacta (core/diseno/cabecera_compacta.dart), en el creador el título va
+        // en la barra, junto a la flecha y el historial. En el test y los resultados, la de siempre.
+        appBar: cabeceraEnBarra(context) && _phase == 'builder' && !_aMedida
+            ? barraOrden(
+                titulo: 'Diseña tu simulacro',
+                leading: IconButton(
+                  icon: const Icon(Icons.arrow_back_rounded),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+                acciones: [
+                  IconButton(
+                    tooltip: 'Historial',
+                    icon: const Icon(Icons.history_rounded),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const SimulacroHistorialScreen()),
+                    ),
+                  ),
+                ],
+                margen: 6,
+              )
+            : AppBar(
           backgroundColor: AppColors.background,
           surfaceTintColor: Colors.transparent,
-          title: Text(_aMedida ? 'Simulacro a tu medida' : 'Simulacro'),
+          // Orden nuevo: en el creador el título ya está en su cabecera; no se repite arriba.
+          title: OrdenNuevo.de(context) && _phase == 'builder' && !_aMedida
+              ? null
+              : Text(_relojExamen != null || (_resumen?.examen ?? false)
+                  ? 'Examen'
+                  : _aMedida
+                      ? 'Simulacro a tu medida'
+                      : 'Simulacro'),
           leading: IconButton(
             icon: const Icon(Icons.arrow_back_rounded),
             onPressed: () async {
               if (_phase == 'builder') {
                 Navigator.of(context).pop();
               } else if (_phase == 'running') {
-                if (await _confirmExit()) _handleRestart();
+                if (await _confirmExit() && mounted) _volverAlCreador();
               } else {
                 _restartFromResults();
               }
@@ -471,23 +1426,219 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
               ),
           ],
         ),
-        body: switch (_phase) {
-          'running' => _runner(),
+        // Fundido entre fases: la carga se disuelve en la primera pregunta en
+        // vez de cortarse de golpe.
+        // La primera pregunta entra con el morph de la hoja (`MorphHoja`): la
+        // hoja de la entrada crece hasta ser la pantalla. Lo demás, fundido.
+        body: SizedBox.expand(
+          key: _cuerpo,
+          child: AnimatedSwitcher(
+          duration: _morphDesde != null ? kDuracionMorphHoja : const Duration(milliseconds: 260),
+          layoutBuilder: (actual, anteriores) =>
+              Stack(fit: StackFit.expand, children: [...anteriores, if (actual != null) actual]),
+          transitionBuilder: (child, animation) => child.key == const ValueKey('running')
+              ? MorphHoja(
+                  animation: animation,
+                  desde: _morphDesde,
+                  t: _morphT,
+                  fondo: AppColors.background,
+                  child: child,
+                )
+              : FadeTransition(opacity: animation, child: child),
+          child: KeyedSubtree(
+            key: ValueKey(_phase),
+            child: switch (_phase) {
+          'running' => _enMarcha(),
         'results' => SimResultsView(
             questions: _questions,
             answers: _answers,
             results: _results,
+            resumen: _resumen,
+            marcas: _flagged,
             onRestart: _restartFromResults,
             restartLabel: _aMedida ? 'Volver a Studio' : 'Crear otro simulacro',
             restartIcon: _aMedida ? Icons.arrow_back_rounded : Icons.replay_rounded,
             onClose: () => Navigator.of(context).pop(),
           ),
-        _ => _SimBuilder(
-            generating: _generating,
-            generationError: _generationError,
-            onSubmit: _handleSubmit,
+        // El creador sigue montado debajo de la entrada: si falla, vuelve con
+        // todo lo elegido.
+        _ => Stack(
+            fit: StackFit.expand,
+            children: [
+              Column(
+                children: [
+                  if (_activo != null)
+                    _AvisoSimulacroActivo(
+                      key: ValueKey(_activo!.sessionId),
+                      activo: _activo!,
+                      ocupado: _reanudando,
+                      onContinuar: () => _reanudar(_activo!.sessionId),
+                      onDescartar: () => _descartarActivo(_activo!),
+                      onSinTiempo: _comprobarActivo,
+                    )
+                  else if (_examenSinTiempo != null)
+                    AvisoExamenSinTiempo(
+                      examen: _examenSinTiempo!,
+                      onVer: () => _verExamenSinTiempo(_examenSinTiempo!),
+                      onCerrar: () => _marcarExamenVisto(_examenSinTiempo!.sessionId),
+                    ),
+                  if (!_aMedida)
+                    Expanded(
+                      child: _SimBuilder(
+                        generating: _generating,
+                        generationError: _generationError,
+                        onSubmit: _handleSubmit,
+                        onExamen: _pedirExamen,
+                      ),
+                    ),
+                ],
+              ),
+              if (_generating)
+                EntradaSimulacro(
+                  listo: _preguntasListas,
+                  alTerminar: _empezarSimulacro,
+                  alCancelar: _cancelarGeneracion,
+                  titulo: _preparandoExamen ? 'Preparando tu examen' : 'Preparando tu simulacro',
+                  detalle: _cargaDetalle,
+                  fondo: AppColors.background,
+                ),
+            ],
           ),
         },
+          ),
+        ),
+        ),
+      ),
+    );
+  }
+}
+
+/// «Tienes un simulacro a medias»: lo que dejaste sin terminar (en este u otro dispositivo), con Continuar y
+/// Descartar. Sale arriba del creador.
+class _AvisoSimulacroActivo extends StatefulWidget {
+  final SimActivo activo;
+  final bool ocupado;
+  final VoidCallback onContinuar;
+  final VoidCallback onDescartar;
+
+  /// Era un examen y se ha acabado el tiempo con el aviso delante: hay que volver a preguntar.
+  final VoidCallback onSinTiempo;
+
+  const _AvisoSimulacroActivo({
+    super.key,
+    required this.activo,
+    required this.ocupado,
+    required this.onContinuar,
+    required this.onDescartar,
+    required this.onSinTiempo,
+  });
+
+  @override
+  State<_AvisoSimulacroActivo> createState() => _AvisoSimulacroActivoState();
+}
+
+class _AvisoSimulacroActivoState extends State<_AvisoSimulacroActivo> {
+  late final RelojExamen? _reloj =
+      widget.activo.remainingSeconds == null ? null : RelojExamen(widget.activo.remainingSeconds!);
+  Timer? _tic;
+
+  @override
+  void initState() {
+    super.initState();
+    final reloj = _reloj;
+    if (reloj == null) return;
+    _tic = Timer.periodic(const Duration(seconds: 5), (t) {
+      setState(() {});
+      // El servidor admite medio minuto lo que viene de camino: se pregunta después.
+      if (RelojExamen.ahora().difference(reloj.fin).inSeconds < 35) return;
+      t.cancel();
+      widget.onSinTiempo();
+    });
+  }
+
+  @override
+  void dispose() {
+    _tic?.cancel();
+    super.dispose();
+  }
+
+  static String _haceCuanto(DateTime? t) {
+    if (t == null) return '';
+    final d = DateTime.now().difference(t);
+    if (d.inMinutes < 2) return 'hace un momento';
+    if (d.inMinutes < 60) return 'hace ${d.inMinutes} min';
+    if (d.inHours < 24) return 'hace ${d.inHours} h';
+    return 'hace ${d.inDays} ${d.inDays == 1 ? 'día' : 'días'}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activo = widget.activo;
+    final quedan = _reloj?.restantes;
+    final cuando = _haceCuanto(activo.updatedAt);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        decoration: BoxDecoration(
+          color: AppColors.primary.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.primary, width: 2),
+        ),
+        // Los botones, debajo: en la misma fila que el texto no caben en un móvil.
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.play_circle_rounded, color: AppColors.primary, size: 30),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        activo.esExamen ? 'Tienes un examen en marcha' : 'Tienes un simulacro a medias',
+                        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        quedan == null
+                            ? '${activo.answered} de ${activo.total} contestadas'
+                                '${cuando.isEmpty ? '' : ' · $cuando'}'
+                            : '${activo.answered} de ${activo.total} contestadas\n'
+                                'Acaba ${aLas(quedan)} ${horaDeFin(quedan)}, dentro de ${formatoQueda(quedan)}',
+                        style: const TextStyle(
+                            color: AppColors.textSecondary, fontWeight: FontWeight.w700, fontSize: 12.5),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextButton(
+                    onPressed: widget.ocupado ? null : widget.onDescartar,
+                    style: TextButton.styleFrom(foregroundColor: AppColors.textSecondary),
+                    child: const Text('Descartar'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: widget.ocupado ? null : widget.onContinuar,
+                    child: widget.ocupado
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Text('Continuar'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -510,10 +1661,14 @@ class _SimBuilder extends StatefulWidget {
     List<MirAllocation>? weights,
   }) onSubmit;
 
+  /// «Modo examen»: no depende de nada de lo que se elige aquí.
+  final VoidCallback onExamen;
+
   const _SimBuilder({
     required this.generating,
     required this.generationError,
     required this.onSubmit,
+    required this.onExamen,
   });
 
   @override
@@ -625,13 +1780,25 @@ class _SimBuilderState extends State<_SimBuilder> {
   @override
   void initState() {
     super.initState();
+    if (OrdenNuevo.leer(context)) {
+      final r = RecuerdoOrden.leer<List<SimSubject>>(context, 'simulacro.asignaturas');
+      if (r != null) {
+        _subjects = r;
+        _loadingSubjects = false;
+        _deRecuerdo = true;
+      }
+    }
     _loadSubjects();
   }
+
+  /// Orden nuevo: los pasos salieron de lo recordado de esta sesión (sin fundido de entrada).
+  bool _deRecuerdo = false;
 
   Future<void> _loadSubjects() async {
     try {
       final data = await _api.getSimulacroSubjects();
       if (!mounted) return;
+      if (OrdenNuevo.leer(context)) RecuerdoOrden.guardar(context, 'simulacro.asignaturas', data);
       setState(() {
         _subjects = data;
         _subjectsError = null;
@@ -753,7 +1920,7 @@ class _SimBuilderState extends State<_SimBuilder> {
       wide: true,
       child: ListView(
       padding: const EdgeInsets.fromLTRB(18, 8, 18, 40),
-      children: [
+      children: _conOrden(context, [
         const StickerHero(
           badge: 'Exámenes',
           badgeIcon: Icons.quiz_rounded,
@@ -763,6 +1930,9 @@ class _SimBuilderState extends State<_SimBuilder> {
           accent: Color(0xFF6E8E6B),
         ),
         const SizedBox(height: 24),
+
+        TarjetaExamen(onTap: widget.onExamen),
+        const SizedBox(height: 14),
 
         // Paso 1 — Asignaturas
         _section(
@@ -1005,9 +2175,31 @@ class _SimBuilderState extends State<_SimBuilder> {
                   ),
           ),
         ),
-      ],
+      ]),
       ),
     );
+  }
+
+  /// Orden nuevo (core/diseno/orden_nuevo.dart): cabecera corta y los cuatro pasos juntos cuando
+  /// llegan las asignaturas. Antes el paso 1 salía pequeño, con un indicador de carga, y al
+  /// llegar crecía y empujaba los otros tres hacia abajo. [hijos] es la lista de siempre: su
+  /// cabecera y su separación (los dos primeros) se cambian por la nueva.
+  List<Widget> _conOrden(BuildContext context, List<Widget> hijos) {
+    if (!OrdenNuevo.de(context)) return hijos;
+    final pasos = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: hijos.skip(2).toList());
+    return [
+      CabeceraOrden(
+        titulo: 'Diseña tu simulacro',
+        frase: 'Elige asignaturas, temas, cuántas preguntas y cómo corregir.',
+        enBarra: cabeceraEnBarra(context),
+      ),
+      if (_loadingSubjects)
+        const EsperaOrden(alto: 420)
+      else if (_deRecuerdo)
+        pasos
+      else
+        AparicionOrden(child: pasos),
+    ];
   }
 
   Widget _section({
@@ -1545,6 +2737,49 @@ mixin _QuestionSwap<T extends StatefulWidget> on State<T>
 // FASE 2 — RUNNER (carrusel: enunciado → imagen → opciones → corrección)
 // ==========================
 
+Map<int, int> _tiemposPrevios(List<int?> times) =>
+    {for (var i = 0; i < times.length; i++) if (times[i] != null) i: times[i]!};
+
+/// Los dos botones del mapa en la cabecera del test: marcar la pregunta para revisarla luego y abrir el
+/// mapa. Salen en todas las preguntas y en los dos modos de corrección.
+class _AccionesMapa extends StatelessWidget {
+  final bool marcada;
+  final VoidCallback onFlag;
+  final VoidCallback onMap;
+
+  const _AccionesMapa({required this.marcada, required this.onFlag, required this.onMap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          tooltip: marcada ? 'Quitar la marca' : 'Marcar para revisar',
+          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+          padding: EdgeInsets.zero,
+          iconSize: 22,
+          onPressed: onFlag,
+          icon: Icon(
+            marcada ? Icons.flag_rounded : Icons.outlined_flag_rounded,
+            color: marcada ? kInk : AppColors.textSecondary,
+          ),
+        ),
+        IconButton(
+          tooltip: 'Mapa de preguntas',
+          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+          padding: EdgeInsets.zero,
+          iconSize: 22,
+          onPressed: onMap,
+          icon: const Icon(Icons.grid_view_rounded, color: AppColors.textSecondary),
+        ),
+      ],
+    );
+  }
+}
+
 class _SimRunnerCarousel extends StatefulWidget {
   final List<SimQuestion> questions;
   final String mode;
@@ -1560,6 +2795,17 @@ class _SimRunnerCarousel extends StatefulWidget {
   final VoidCallback onFinish;
   final VoidCallback onExit;
 
+  /// Dónde empezar (al continuar un simulacro a medias) y el mapa de preguntas: las marcadas para revisar,
+  /// el aviso de que se ha cambiado de pregunta y la hoja del mapa, que devuelve a dónde saltar.
+  final int initialIndex;
+
+  /// Segundos que ya llevaba cada pregunta (al continuar).
+  final List<int?> times;
+  final Set<int> flagged;
+  final void Function(int qIndex) onToggleFlag;
+  final void Function(int qIndex) onPosition;
+  final Future<int?> Function(int actual) onOpenMap;
+
   const _SimRunnerCarousel({
     required this.questions,
     required this.mode,
@@ -1572,6 +2818,12 @@ class _SimRunnerCarousel extends StatefulWidget {
     required this.onCheck,
     required this.onFinish,
     required this.onExit,
+    required this.initialIndex,
+    required this.times,
+    required this.flagged,
+    required this.onToggleFlag,
+    required this.onPosition,
+    required this.onOpenMap,
   });
 
   @override
@@ -1584,7 +2836,7 @@ class _SimRunnerCarouselState extends State<_SimRunnerCarousel>
     with TickerProviderStateMixin, _QuestionSwap {
   static const _letters = ['A', 'B', 'C', 'D', 'E', 'F'];
 
-  int _index = 0;
+  late int _index = widget.initialIndex.clamp(0, widget.questions.length - 1);
   int _page = 0;
   late final PageController _carousel;
 
@@ -1597,7 +2849,12 @@ class _SimRunnerCarouselState extends State<_SimRunnerCarousel>
 
   /// Segundos transcurridos desde que apareció la pregunta.
   int get _elapsed =>
+      (_previo[_index] ?? 0) +
       (DateTime.now().difference(_shownAt).inMilliseconds / 1000).round().clamp(0, 86400);
+
+  /// Segundos de visitas anteriores a cada pregunta. Con el mapa se vuelve mucho a las dudosas, y sin esto
+  /// cada vuelta borraba el tiempo de la anterior.
+  final Map<int, int> _previo = {};
 
   // Subrayado del enunciado: índices de palabras marcadas. EFÍMERO: se borra
   // al cambiar de pregunta (no se guarda).
@@ -1614,6 +2871,7 @@ class _SimRunnerCarouselState extends State<_SimRunnerCarousel>
   @override
   void initState() {
     super.initState();
+    _previo.addAll(_tiemposPrevios(widget.times));
     _carousel = PageController();
     _hintBlink = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 900))
@@ -1634,6 +2892,7 @@ class _SimRunnerCarouselState extends State<_SimRunnerCarousel>
 
   void _goToQuestion(int newIndex) {
     if (newIndex < 0 || newIndex >= widget.questions.length) return;
+    _previo[_index] = _elapsed;
     _playSwap(newIndex > _index ? 1 : -1);
     setState(() {
       _index = newIndex;
@@ -1642,9 +2901,16 @@ class _SimRunnerCarouselState extends State<_SimRunnerCarousel>
       _shownAt = DateTime.now();
       _highlighted.clear(); // el subrayado no se conserva entre preguntas
     });
+    widget.onPosition(newIndex);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_carousel.hasClients) _carousel.jumpToPage(0);
     });
+  }
+
+  /// Abre el mapa de preguntas y salta a la que se elija.
+  Future<void> _abrirMapa() async {
+    final destino = await widget.onOpenMap(_index);
+    if (destino != null && mounted && destino != _index) _goToQuestion(destino);
   }
 
   @override
@@ -1728,6 +2994,11 @@ class _SimRunnerCarouselState extends State<_SimRunnerCarousel>
           // En la fila de progreso, no dentro de una página concreta: así está
           // a mano en el enunciado, en las opciones y en la corrección.
           const SizedBox(width: 4),
+          _AccionesMapa(
+            marcada: widget.flagged.contains(_index),
+            onFlag: () => widget.onToggleFlag(_index),
+            onMap: _abrirMapa,
+          ),
           ReportButton(
             questionId: widget.questions[_index].id,
             contexto: _contextoReporte(OrigenReporte.simulacro, widget.answers, widget.results, _index),
@@ -1735,6 +3006,9 @@ class _SimRunnerCarouselState extends State<_SimRunnerCarousel>
           ),
           SaveToDeckButton(
             questionId: '${widget.questions[_index].id}',
+            // Con el selector nuevo (solo la D), la primera apertura pregunta
+            // por todas las del simulacro de una vez.
+            lote: [for (final q in widget.questions) '${q.id}'],
             size: 20,
           ),
         ],
@@ -2177,7 +3451,10 @@ class _SimRunnerCarouselState extends State<_SimRunnerCarousel>
         widget.results[_index] == null;
     // Mientras se espera al servidor el botón no admite otro toque: sin esto
     // se puede pedir la corrección dos veces.
-    final canNext = selected != null && !widget.finishing && !_checking;
+    // Sin contestar también se avanza («Saltar»): el mapa la deja apuntada como pendiente y «Finalizar» avisa.
+    final canNext = !widget.finishing && !_checking;
+    final sinContestar = selected == null;
+    final colorTexto = !canNext ? AppColors.textLight : (sinContestar ? AppColors.textSecondary : Colors.white);
     final ocupado = _checking || (isLast && widget.finishing);
     return SafeArea(
       top: false,
@@ -2213,9 +3490,7 @@ class _SimRunnerCarouselState extends State<_SimRunnerCarousel>
                 padding:
                     const EdgeInsets.symmetric(horizontal: 26, vertical: 15),
                 decoration: BoxDecoration(
-                  color: canNext || ocupado
-                      ? AppColors.primary
-                      : AppColors.border,
+                  color: ocupado || (canNext && !sinContestar) ? AppColors.primary : AppColors.border,
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Row(
@@ -2230,9 +3505,11 @@ class _SimRunnerCarouselState extends State<_SimRunnerCarousel>
                                   ? (widget.finishing
                                       ? 'Corrigiendo'
                                       : 'Finalizar')
-                                  : 'Siguiente',
+                                  : sinContestar
+                                      ? 'Saltar'
+                                      : 'Siguiente',
                       style: TextStyle(
-                        color: canNext ? Colors.white : AppColors.textLight,
+                        color: colorTexto,
                         fontWeight: FontWeight.w900,
                         fontSize: 15,
                       ),
@@ -2252,7 +3529,7 @@ class _SimRunnerCarouselState extends State<_SimRunnerCarousel>
                             : isLast
                                 ? Icons.done_all_rounded
                                 : Icons.arrow_forward_rounded,
-                        color: canNext ? Colors.white : AppColors.textLight,
+                        color: colorTexto,
                         size: 19,
                       ),
                   ],
@@ -2273,6 +3550,9 @@ class _SimRunnerCarouselState extends State<_SimRunnerCarousel>
 class _SimRunnerClassic extends StatefulWidget {
   final List<SimQuestion> questions;
   final String mode;
+
+  /// En un examen solo quedan la bandera y el mapa: reportar y guardar en un mazo se hacen luego, en el repaso.
+  final bool examen;
   final bool showSubject;
   final List<int?> answers;
   final List<SimResult?> results;
@@ -2285,9 +3565,21 @@ class _SimRunnerClassic extends StatefulWidget {
   final VoidCallback onFinish;
   final VoidCallback onExit;
 
+  /// Dónde empezar (al continuar un simulacro a medias) y el mapa de preguntas: las marcadas para revisar,
+  /// el aviso de que se ha cambiado de pregunta y la hoja del mapa, que devuelve a dónde saltar.
+  final int initialIndex;
+
+  /// Segundos que ya llevaba cada pregunta (al continuar).
+  final List<int?> times;
+  final Set<int> flagged;
+  final void Function(int qIndex) onToggleFlag;
+  final void Function(int qIndex) onPosition;
+  final Future<int?> Function(int actual) onOpenMap;
+
   const _SimRunnerClassic({
     required this.questions,
     required this.mode,
+    required this.examen,
     required this.showSubject,
     required this.answers,
     required this.results,
@@ -2297,6 +3589,12 @@ class _SimRunnerClassic extends StatefulWidget {
     required this.onCheck,
     required this.onFinish,
     required this.onExit,
+    required this.initialIndex,
+    required this.times,
+    required this.flagged,
+    required this.onToggleFlag,
+    required this.onPosition,
+    required this.onOpenMap,
   });
 
   @override
@@ -2306,7 +3604,7 @@ class _SimRunnerClassic extends StatefulWidget {
 class _SimRunnerClassicState extends State<_SimRunnerClassic>
     with SingleTickerProviderStateMixin, _QuestionSwap {
   static const _letters = ['A', 'B', 'C', 'D', 'E', 'F'];
-  int _index = 0;
+  late int _index = widget.initialIndex.clamp(0, widget.questions.length - 1);
 
   /// Cierto mientras se espera la corrección del servidor.
   bool _checking = false;
@@ -2318,11 +3616,17 @@ class _SimRunnerClassicState extends State<_SimRunnerClassic>
   DateTime _shownAt = DateTime.now();
 
   int get _elapsed =>
+      (_previo[_index] ?? 0) +
       (DateTime.now().difference(_shownAt).inMilliseconds / 1000).round().clamp(0, 86400);
+
+  /// Segundos de visitas anteriores a cada pregunta. Con el mapa se vuelve mucho a las dudosas, y sin esto
+  /// cada vuelta borraba el tiempo de la anterior.
+  final Map<int, int> _previo = {};
 
   /// Cambia de pregunta y reinicia el cronómetro.
   void _goToQuestion(int newIndex) {
     if (newIndex < 0 || newIndex >= widget.questions.length) return;
+    _previo[_index] = _elapsed;
     _playSwap(newIndex > _index ? 1 : -1);
     setState(() {
       _index = newIndex;
@@ -2330,6 +3634,19 @@ class _SimRunnerClassicState extends State<_SimRunnerClassic>
       _highlighted.clear(); // el subrayado no se conserva entre preguntas
       _shownAt = DateTime.now();
     });
+    widget.onPosition(newIndex);
+  }
+
+  /// Abre el mapa de preguntas y salta a la que se elija.
+  Future<void> _abrirMapa() async {
+    final destino = await widget.onOpenMap(_index);
+    if (destino != null && mounted && destino != _index) _goToQuestion(destino);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _previo.addAll(_tiemposPrevios(widget.times));
   }
 
   @override
@@ -2395,12 +3712,23 @@ class _SimRunnerClassicState extends State<_SimRunnerClassic>
               // que no delata ninguna, y el momento de querer guardarla suele
               // ser mientras se lee, no después de corregir.
               const SizedBox(width: 4),
-              ReportButton(
-                questionId: q.id,
-                contexto: _contextoReporte(OrigenReporte.simulacro, widget.answers, widget.results, _index),
-                optionCount: q.options.length,
+              _AccionesMapa(
+                marcada: widget.flagged.contains(_index),
+                onFlag: () => widget.onToggleFlag(_index),
+                onMap: _abrirMapa,
               ),
-              SaveToDeckButton(questionId: '${q.id}', size: 20),
+              if (!widget.examen) ...[
+                ReportButton(
+                  questionId: q.id,
+                  contexto: _contextoReporte(OrigenReporte.simulacro, widget.answers, widget.results, _index),
+                  optionCount: q.options.length,
+                ),
+                SaveToDeckButton(
+                  questionId: '${q.id}',
+                  lote: [for (final p in widget.questions) '${p.id}'],
+                  size: 20,
+                ),
+              ],
             ],
           ),
         ),
@@ -2616,7 +3944,7 @@ class _SimRunnerClassicState extends State<_SimRunnerClassic>
                 ),
                 const SizedBox(width: 12),
                 Pressable(
-                  onTap: (selected == null || widget.finishing || _checking)
+                  onTap: (widget.finishing || _checking)
                       ? null
                       : () {
                           if (debeComprobar) {
@@ -2648,11 +3976,17 @@ class _SimRunnerClassicState extends State<_SimRunnerClassic>
                                       ? (widget.finishing
                                           ? 'Corrigiendo'
                                           : 'Finalizar')
-                                      : 'Siguiente',
+                                      // Con el mapa se puede dejar una para luego: queda como pendiente y
+                                      // «Finalizar» avisa.
+                                      : selected == null
+                                          ? 'Saltar'
+                                          : 'Siguiente',
                           style: TextStyle(
-                            color: (selected == null || widget.finishing)
+                            color: widget.finishing
                                 ? AppColors.textLight
-                                : Colors.white,
+                                : selected == null
+                                    ? AppColors.textSecondary
+                                    : Colors.white,
                             fontWeight: FontWeight.w900,
                             fontSize: 15,
                           ),
@@ -2672,9 +4006,11 @@ class _SimRunnerClassicState extends State<_SimRunnerClassic>
                                 : isLast
                                     ? Icons.done_all_rounded
                                     : Icons.arrow_forward_rounded,
-                            color: (selected == null || widget.finishing)
+                            color: widget.finishing
                                 ? AppColors.textLight
-                                : Colors.white,
+                                : selected == null
+                                    ? AppColors.textSecondary
+                                    : Colors.white,
                             size: 19,
                           ),
                       ],
@@ -2739,25 +4075,20 @@ class _SimRunnerClassicState extends State<_SimRunnerClassic>
 // FASE 3 — RESULTS
 // ==========================
 
-enum _SimStatus { correct, incorrect, empty }
-
-_SimStatus _statusOf(int? selected, SimResult? result) {
-  // null = sin decidir, -1 = en blanco: ambos cuentan como "en blanco".
-  if (selected == null || selected < 0) return _SimStatus.empty;
-  if (result == null) return _SimStatus.incorrect;
-  return selected == result.correctIndex
-      ? _SimStatus.correct
-      : _SimStatus.incorrect;
-}
-
 /// Rejilla de corrección de un simulacro. La comparten la fase de resultados
 /// y el repaso del historial, igual que en la web (`SimulacroResultsGrid`):
 /// los datos tienen la misma forma en los dos sitios, así que la pantalla
 /// también.
-class SimResultsView extends StatelessWidget {
+class SimResultsView extends StatefulWidget {
   final List<SimQuestion> questions;
   final List<int?> answers;
   final List<SimResult?> results;
+
+  /// Netas, nota y, en un examen, el tiempo. null si el servidor no las ha dado.
+  final ResumenSimulacro? resumen;
+
+  /// Las marcadas para revisar, si se saben (el historial no las trae).
+  final Set<int> marcas;
   final VoidCallback onRestart;
   final VoidCallback? onClose;
 
@@ -2780,28 +4111,44 @@ class SimResultsView extends StatelessWidget {
     this.restartLabel = 'Crear otro simulacro',
     this.restartIcon = Icons.replay_rounded,
     this.eyebrow = 'SIMULACRO COMPLETADO',
+    this.resumen,
+    this.marcas = const {},
   });
 
-  Color _cellColor(_SimStatus s) => switch (s) {
-        _SimStatus.correct => AppColors.success,
-        _SimStatus.incorrect => AppColors.error,
-        _SimStatus.empty => const Color(0xFFEDE8E5),
+  @override
+  State<SimResultsView> createState() => _SimResultsViewState();
+}
+
+class _SimResultsViewState extends State<SimResultsView> {
+  FiltroRepaso _filtro = FiltroRepaso.todas;
+
+  Color _cellColor(EstadoCorregida s) => switch (s) {
+        EstadoCorregida.acierto => AppColors.success,
+        EstadoCorregida.fallo => AppColors.error,
+        EstadoCorregida.blanco => const Color(0xFFEDE8E5),
+        EstadoCorregida.anulada => const Color(0xFFD5DADF),
       };
 
   @override
   Widget build(BuildContext context) {
-    var correct = 0, incorrect = 0, empty = 0;
+    final SimResultsView(:questions, :answers, :results, :resumen, :marcas, :onClose) = widget;
+    final examen = resumen?.examen ?? false;
+    final estados = [for (var i = 0; i < questions.length; i++) estadoCorregida(answers[i], results[i])];
+    final visibles = posicionesDelRepaso(_filtro, answers, results, marcas);
+    var correct = 0, incorrect = 0, empty = 0, anuladas = 0;
     for (var i = 0; i < questions.length; i++) {
-      switch (_statusOf(answers[i], results[i])) {
-        case _SimStatus.correct:
+      switch (estados[i]) {
+        case EstadoCorregida.acierto:
           correct++;
-        case _SimStatus.incorrect:
+        case EstadoCorregida.fallo:
           incorrect++;
-        case _SimStatus.empty:
+        case EstadoCorregida.blanco:
           empty++;
+        case EstadoCorregida.anulada:
+          anuladas++;
       }
     }
-    final total = questions.length;
+    final total = questions.length - anuladas;
     final pct = total > 0 ? (correct / total * 100).round() : 0;
 
     return BodyConstraint(
@@ -2812,26 +4159,37 @@ class SimResultsView extends StatelessWidget {
         Center(
           child: Column(
             children: [
-              Text(eyebrow,
+              Text(
+                  !examen
+                      ? widget.eyebrow
+                      : resumen!.sinTiempo
+                          ? 'SE ACABÓ EL TIEMPO'
+                          : 'EXAMEN TERMINADO',
                   style: const TextStyle(
                       color: AppColors.primaryDark,
                       fontWeight: FontWeight.w900,
                       fontSize: 11,
                       letterSpacing: 1.4)),
-              const SizedBox(height: 10),
-              Text('$correct / $total aciertos',
-                  style: const TextStyle(
-                      color: kInk,
-                      fontSize: 30,
-                      fontWeight: FontWeight.w900)),
-              const SizedBox(height: 4),
-              Text('Has acertado el $pct% del simulacro.',
-                  style: const TextStyle(
-                      color: AppColors.textSecondary, fontSize: 14)),
+              if (!examen) ...[
+                const SizedBox(height: 10),
+                Text('$correct / $total aciertos',
+                    style: const TextStyle(
+                        color: kInk,
+                        fontSize: 30,
+                        fontWeight: FontWeight.w900)),
+                const SizedBox(height: 4),
+                Text('Has acertado el $pct% del simulacro.',
+                    style: const TextStyle(
+                        color: AppColors.textSecondary, fontSize: 14)),
+              ],
             ],
           ),
         ),
-        const SizedBox(height: 22),
+        SizedBox(height: examen ? 14 : 22),
+        if (resumen != null && resumen.netas != null) ...[
+          TarjetaNetas(resumen: resumen),
+          const SizedBox(height: 18),
+        ],
         Row(
           children: [
             _statBox('Aciertos', correct, AppColors.successDark),
@@ -2841,7 +4199,19 @@ class SimResultsView extends StatelessWidget {
             _statBox('En blanco', empty, AppColors.textSecondary),
           ],
         ),
+        if (anuladas > 0) ...[
+          const SizedBox(height: 12),
+          Text(
+            anuladas == 1 ? 'Hay 1 anulada, que no puntúa.' : 'Hay $anuladas anuladas, que no puntúan.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
+          ),
+        ],
         const SizedBox(height: 18),
+        if (examen) ...[
+          TablaAsignaturas(filas: porAsignatura(questions, answers, results)),
+          const SizedBox(height: 18),
+        ],
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -2863,30 +4233,40 @@ class SimResultsView extends StatelessWidget {
                   style:
                       TextStyle(color: AppColors.textLight, fontSize: 12.5)),
               const SizedBox(height: 14),
+              FiltrosRepaso(
+                activo: _filtro,
+                cuentas: {
+                  FiltroRepaso.todas: questions.length,
+                  FiltroRepaso.falladas: incorrect,
+                  FiltroRepaso.enBlanco: empty,
+                  FiltroRepaso.marcadas: marcas.length,
+                },
+                onCambio: (f) => setState(() => _filtro = f),
+              ),
+              const SizedBox(height: 14),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  for (var i = 0; i < questions.length; i++)
+                  for (final i in visibles)
                     Pressable(
-                      onTap: () => _openDetail(context, i),
+                      onTap: () => _openDetail(context, visibles, visibles.indexOf(i)),
                       pressedScale: 0.92,
                       child: Container(
                         width: 38,
                         height: 38,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: _cellColor(
-                              _statusOf(answers[i], results[i])),
+                          color: _cellColor(estados[i]),
                           borderRadius: BorderRadius.circular(9),
                         ),
                         child: Text(
                           '${i + 1}',
                           style: TextStyle(
-                            color: _statusOf(answers[i], results[i]) ==
-                                    _SimStatus.empty
-                                ? AppColors.textSecondary
-                                : Colors.white,
+                            color: estados[i] == EstadoCorregida.acierto || estados[i] == EstadoCorregida.fallo
+                                ? Colors.white
+                                : AppColors.textSecondary,
+                            decoration: estados[i] == EstadoCorregida.anulada ? TextDecoration.lineThrough : null,
                             fontWeight: FontWeight.w800,
                             fontSize: 13,
                           ),
@@ -2903,6 +4283,7 @@ class SimResultsView extends StatelessWidget {
                   _legend('Acierto', AppColors.success),
                   _legend('Fallo', AppColors.error),
                   _legend('En blanco', const Color(0xFFEDE8E5)),
+                  if (anuladas > 0) _legend('Anulada', const Color(0xFFD5DADF)),
                 ],
               ),
             ],
@@ -2910,10 +4291,10 @@ class SimResultsView extends StatelessWidget {
         ),
         const SizedBox(height: 18),
         StickerButton(
-          label: restartLabel,
-          icon: restartIcon,
+          label: widget.restartLabel,
+          icon: widget.restartIcon,
           expand: true,
-          onPressed: onRestart,
+          onPressed: widget.onRestart,
         ),
         if (onClose != null) ...[
           const SizedBox(height: 10),
@@ -2924,15 +4305,17 @@ class SimResultsView extends StatelessWidget {
     );
   }
 
-  void _openDetail(BuildContext context, int index) {
+  /// Abre la pregunta [visibles]`[cual]`. Con un filtro puesto, anterior y siguiente van solo por esas.
+  void _openDetail(BuildContext context, List<int> visibles, int cual) {
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.45),
       builder: (_) => _SimDetailDialog(
-        questions: questions,
-        answers: answers,
-        results: results,
-        initialIndex: index,
+        questions: widget.questions,
+        answers: widget.answers,
+        results: widget.results,
+        posiciones: visibles,
+        inicial: cual,
       ),
     );
   }
@@ -3004,13 +4387,17 @@ class _SimDetailDialog extends StatefulWidget {
   final List<SimQuestion> questions;
   final List<int?> answers;
   final List<SimResult?> results;
-  final int initialIndex;
+
+  /// Las que se recorren con anterior y siguiente, y por cuál de ellas se empieza.
+  final List<int> posiciones;
+  final int inicial;
 
   const _SimDetailDialog({
     required this.questions,
     required this.answers,
     required this.results,
-    required this.initialIndex,
+    required this.posiciones,
+    required this.inicial,
   });
 
   @override
@@ -3018,7 +4405,8 @@ class _SimDetailDialog extends StatefulWidget {
 }
 
 class _SimDetailDialogState extends State<_SimDetailDialog> {
-  late int _index = widget.initialIndex;
+  late int _cual = widget.inicial;
+  int get _index => widget.posiciones[_cual];
   bool _showImage = false;
 
   @override
@@ -3027,7 +4415,7 @@ class _SimDetailDialogState extends State<_SimDetailDialog> {
     final answer = widget.answers[_index];
     final result = widget.results[_index];
     final correctIndex = result?.correctIndex ?? -1;
-    final status = _statusOf(answer, result);
+    final status = estadoCorregida(answer, result);
 
     return Dialog(
       backgroundColor: Colors.white,
@@ -3063,7 +4451,11 @@ class _SimDetailDialogState extends State<_SimDetailDialog> {
                         OrigenReporte.simulacroReview, widget.answers, widget.results, _index),
                     optionCount: q.options.length,
                   ),
-                  SaveToDeckButton(questionId: '${q.id}', size: 20),
+                  SaveToDeckButton(
+                    questionId: '${q.id}',
+                    lote: [for (final p in widget.questions) '${p.id}'],
+                    size: 20,
+                  ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
                     icon: const Icon(Icons.close_rounded,
@@ -3132,7 +4524,7 @@ class _SimDetailDialogState extends State<_SimDetailDialog> {
                         bg = AppColors.success.withValues(alpha: 0.10);
                         badgeBg = AppColors.success;
                         badgeFg = Colors.white;
-                      } else if (isSelected) {
+                      } else if (isSelected && status != EstadoCorregida.anulada) {
                         border = AppColors.error.withValues(alpha: 0.5);
                         bg = const Color(0xFFFFF1EC);
                         badgeBg = AppColors.error;
@@ -3180,7 +4572,8 @@ class _SimDetailDialogState extends State<_SimDetailDialog> {
                               if (isCorrect)
                                 _tag('CORRECTA', AppColors.successDark)
                               else if (isSelected)
-                                _tag('TU RESPUESTA', AppColors.error),
+                                _tag('TU RESPUESTA',
+                                    status == EstadoCorregida.anulada ? AppColors.textSecondary : AppColors.error),
                             ],
                           ),
                         ),
@@ -3227,10 +4620,10 @@ class _SimDetailDialogState extends State<_SimDetailDialog> {
                 children: [
                   Flexible(
                     child: TextButton.icon(
-                      onPressed: _index == 0
+                      onPressed: _cual == 0
                           ? null
                           : () => setState(() {
-                                _index--;
+                                _cual--;
                                 _showImage = false;
                               }),
                       icon: const Icon(Icons.arrow_back_rounded, size: 18),
@@ -3239,10 +4632,10 @@ class _SimDetailDialogState extends State<_SimDetailDialog> {
                   ),
                   Flexible(
                     child: TextButton(
-                      onPressed: _index == widget.questions.length - 1
+                      onPressed: _cual == widget.posiciones.length - 1
                           ? null
                           : () => setState(() {
-                                _index++;
+                                _cual++;
                                 _showImage = false;
                               }),
                       child: const Row(
@@ -3264,25 +4657,26 @@ class _SimDetailDialogState extends State<_SimDetailDialog> {
     );
   }
 
-  Color _statusColor(_SimStatus s) => switch (s) {
-        _SimStatus.correct => AppColors.success,
-        _SimStatus.incorrect => AppColors.error,
-        _SimStatus.empty => const Color(0xFFC9C2BC),
+  Color _statusColor(EstadoCorregida s) => switch (s) {
+        EstadoCorregida.acierto => AppColors.success,
+        EstadoCorregida.fallo => AppColors.error,
+        EstadoCorregida.blanco || EstadoCorregida.anulada => const Color(0xFFC9C2BC),
       };
 
-  Widget _statusChip(_SimStatus s) {
+  Widget _statusChip(EstadoCorregida s) {
     final (label, color, icon) = switch (s) {
-      _SimStatus.correct => (
+      EstadoCorregida.acierto => (
           'Acierto',
           AppColors.successDark,
           Icons.check_circle_rounded
         ),
-      _SimStatus.incorrect => ('Fallo', AppColors.error, Icons.cancel_rounded),
-      _SimStatus.empty => (
+      EstadoCorregida.fallo => ('Fallo', AppColors.error, Icons.cancel_rounded),
+      EstadoCorregida.blanco => (
           'En blanco',
           AppColors.textSecondary,
           Icons.radio_button_unchecked_rounded
         ),
+      EstadoCorregida.anulada => ('Anulada', AppColors.textSecondary, Icons.block_rounded),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),

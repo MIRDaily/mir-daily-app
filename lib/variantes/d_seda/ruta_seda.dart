@@ -2,7 +2,10 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+
+import 'medir_seda.dart';
 
 /// Cuánto ha retrocedido la portada de la D (0 = en su sitio, 1 = al fondo) mientras una herramienta
 /// se abre encima. Lo escribe [RutaSeda] fotograma a fotograma y lo lee el armazón de la D, que se
@@ -31,16 +34,25 @@ class CurvaMuelle extends Curve {
 
 /// Lo que ocurre al abrir una herramienta en la variante D.
 ///
-/// - La tarjeta tocada se levanta y crece hasta llenar la pantalla siguiendo un muelle (con un pelo
-///   de rebote al posarse). Sus esquinas pasan de las de la tarjeta a las de la pantalla.
-/// - La cara de la tarjeta crece con ella y se funde; debajo, la herramienta aparece pasando de
-///   desenfocada a nítida.
-/// - Detrás, la portada retrocede (ver [profundidadSeda]) y se desenfoca bajo un velo oscuro.
-/// - Al cerrar, todo vuelve a su sitio. Con el gesto de atrás de Android, la herramienta se encoge
+/// - La tarjeta tocada se convierte en una ventana que crece hasta llenar la pantalla siguiendo un
+///   muelle (con un pelo de rebote al posarse). Sus esquinas pasan de las de la tarjeta a las de la
+///   pantalla.
+/// - La herramienta NO se encoge ni se deforma: está montada a pantalla completa y en su sitio desde
+///   el primer fotograma, y la ventana la va descubriendo mientras aparece. Lo que se ve en cada
+///   fotograma es un trozo de lo que se verá al final, nunca una versión en miniatura.
+/// - La cara de la tarjeta viaja con la esquina de la ventana a su tamaño de siempre y se funde al
+///   empezar: no se amplía (ampliada, el texto y los dibujos se veían enormes y borrosos).
+/// - Detrás, la portada retrocede (ver [profundidadSeda]) y se desenfoca bajo un velo cálido.
+/// - Al cerrar, todo vuelve a su sitio. Con el gesto de atrás de Android, la ventana se encoge
 ///   hacia su tarjeta siguiendo al dedo (la ruta de Flutter ya mueve su controlador con el gesto).
 ///
-/// La herramienta se construye una vez, a tamaño completo: lo que se anima son transformaciones,
-/// recortes y filtros. En reposo no hay nada de esto: solo la pantalla.
+/// Dos cosas para que no dé tirones:
+/// - El primer fotograma es el caro (es el que monta la herramienta). Su duración no cuenta como
+///   tiempo de animación (ver [_RelojSinSalto]): si tardaba 100 ms, la tarjeta aparecía ya a medio
+///   crecer, que es el «lag al abrir».
+/// - La estructura de widgets es la misma durante la transición y en reposo, así que al acabar la
+///   herramienta no se cambia de sitio en el árbol (antes se recolocaba y se volvía a maquetar en
+///   el último fotograma). En reposo no queda ningún efecto: ni recorte, ni capa, ni filtro.
 class RutaSeda<T> extends PageRoute<T> {
   RutaSeda({required this.desde, required this.builder, this.vistaPrevia, this.radio = 22, super.settings});
 
@@ -48,7 +60,7 @@ class RutaSeda<T> extends PageRoute<T> {
   final Rect desde;
   final WidgetBuilder builder;
 
-  /// La cara de la tarjeta, que crece y se funde mientras la herramienta aparece.
+  /// La cara de la tarjeta, que viaja con la ventana y se funde mientras la herramienta aparece.
   final Widget? vistaPrevia;
   final double radio;
 
@@ -70,27 +82,49 @@ class RutaSeda<T> extends PageRoute<T> {
   Duration get reverseTransitionDuration => const Duration(milliseconds: 480);
 
   @override
+  AnimationController createAnimationController() => AnimationController(
+        duration: transitionDuration,
+        reverseDuration: reverseTransitionDuration,
+        debugLabel: debugLabel,
+        vsync: _RelojSinSalto(navigator!),
+      );
+
+  final MedidorSeda _medirAbrir = MedidorSeda('abrir');
+  final MedidorSeda _medirCerrar = MedidorSeda('cerrar');
+
+  @override
   void install() {
     super.install();
-    animation!.addListener(_alMover);
-    animation!.addStatusListener(_alPosarse);
+    // Al controlador, NO a `animation`: esa es un proxy que, durante el primer fotograma (Flutter
+    // monta la ruta fuera de escena para medirla), vale «completa». Escuchándola, la portada se
+    // iba de golpe al fondo ese fotograma y volvía en el siguiente (el salto del principio), y el
+    // toque háptico de «posarse» sonaba al empezar.
+    controller!.addListener(_alMover);
+    controller!.addStatusListener(_alPosarse);
+    _medirAbrir.empezar();
   }
 
   /// Un toque leve cuando la herramienta se posa: el dedo nota que ha llegado.
   void _alPosarse(AnimationStatus s) {
-    if (s == AnimationStatus.completed) HapticFeedback.lightImpact();
+    if (s == AnimationStatus.completed) {
+      HapticFeedback.lightImpact();
+      _medirAbrir.terminar();
+    }
+    if (s == AnimationStatus.reverse) _medirCerrar.empezar();
+    if (s == AnimationStatus.dismissed) _medirCerrar.terminar();
   }
 
+  double _curva(double crudo) =>
+      (controller!.status == AnimationStatus.reverse ? Curves.easeInOutCubic : _abrir).transform(crudo.clamp(0.0, 1.0));
+
   void _alMover() {
-    final v = animation!.value;
-    final c = (animation!.status == AnimationStatus.reverse ? Curves.easeInOutCubic : _abrir).transform(v.clamp(0.0, 1.0));
-    profundidadSeda.value = c.clamp(0.0, 1.0);
+    profundidadSeda.value = _curva(controller!.value).clamp(0.0, 1.0);
   }
 
   @override
   void dispose() {
-    animation?.removeListener(_alMover);
-    animation?.removeStatusListener(_alPosarse);
+    controller?.removeListener(_alMover);
+    controller?.removeStatusListener(_alPosarse);
     profundidadSeda.value = 0;
     super.dispose();
   }
@@ -112,23 +146,67 @@ class RutaSeda<T> extends PageRoute<T> {
       child: child,
       builder: (context, child) {
         final crudo = animation.value;
-        if (crudo >= 1 && !animation.isAnimating) return child!;
+        final reposo = crudo >= 1 && !animation.isAnimating;
         // Con el dedo (atrás predictivo), el valor tal cual: el movimiento es del dedo, no de una curva.
         final conDedo = navigator?.userGestureInProgress ?? false;
-        final v = conDedo
-            ? crudo
-            : (animation.status == AnimationStatus.reverse ? Curves.easeInOutCubic : _abrir).transform(crudo.clamp(0.0, 1.0));
-        return _Transicion(v: v, desde: desde, radio: radio, vistaPrevia: vistaPrevia, child: child!);
+        final v = reposo ? 1.0 : (conDedo ? crudo : _curva(crudo));
+        return _Transicion(v: v, reposo: reposo, desde: desde, radio: radio, vistaPrevia: vistaPrevia, child: child!);
       },
     );
   }
 }
 
+/// Un reloj que no deja que el primer fotograma de la animación cuente más que un fotograma.
+///
+/// El controlador de la ruta mide el tiempo real desde su primer tic, y ese primer tic coincide con
+/// el fotograma que construye la herramienta entera, que en un móvil puede tardar 50-150 ms. Sin
+/// esto, el segundo fotograma ya llegaba con esos 100 ms de animación consumidos: con el muelle,
+/// que corre mucho al principio, la tarjeta aparecía de golpe a media apertura. Con esto, el
+/// movimiento empieza desde el principio en cuanto la herramienta está montada.
+///
+/// Solo se toca ese primer paso: después el tiempo es el real, para que la duración sea la de
+/// siempre.
+class _RelojSinSalto implements TickerProvider {
+  const _RelojSinSalto(this._base);
+
+  final TickerProvider _base;
+
+  /// Lo más que puede avanzar el primer paso: un fotograma a 60 Hz.
+  static const Duration _primerPasoMax = Duration(milliseconds: 16);
+
+  @override
+  Ticker createTicker(TickerCallback onTick) {
+    // Cuánto se ha descontado del tiempo real en esta carrera del ticker. Cada vez que arranca
+    // (abrir, cerrar) el primer tic llega con 0 y vuelve a empezar la cuenta.
+    var descuento = Duration.zero;
+    var tics = 0;
+    return _base.createTicker((transcurrido) {
+      if (transcurrido == Duration.zero) {
+        tics = 0;
+        descuento = Duration.zero;
+      }
+      tics++;
+      if (tics == 2 && transcurrido > _primerPasoMax) descuento = transcurrido - _primerPasoMax;
+      onTick(transcurrido - descuento);
+    });
+  }
+}
+
 class _Transicion extends StatelessWidget {
-  const _Transicion({required this.v, required this.desde, required this.radio, required this.vistaPrevia, required this.child});
+  const _Transicion({
+    required this.v,
+    required this.reposo,
+    required this.desde,
+    required this.radio,
+    required this.vistaPrevia,
+    required this.child,
+  });
 
   /// 0 = la tarjeta en su sitio, 1 = la herramienta a pantalla completa (puede pasarse un pelo).
   final double v;
+
+  /// Abierta y quieta: sin recorte, ni capas, ni filtros. Solo la herramienta.
+  final bool reposo;
   final Rect desde;
   final double radio;
   final Widget? vistaPrevia;
@@ -140,87 +218,89 @@ class _Transicion extends StatelessWidget {
   Widget build(BuildContext context) {
     final pantalla = MediaQuery.sizeOf(context);
     final lleno = Offset.zero & pantalla;
-    final rect = Rect.lerp(desde, lleno, v)!;
-    final vc = v.clamp(0.0, 1.0);
+    final rect = reposo ? lleno : Rect.lerp(desde, lleno, v)!;
+    final vc = reposo ? 1.0 : v.clamp(0.0, 1.0);
     // Las esquinas: de las de la tarjeta a las de una pantalla de móvil, y rectas justo al final.
-    final esquinas = (ui.lerpDouble(radio, 34, vc)! * (1 - _tramo(0.9, 1))).clamp(0.0, 60.0);
-    final escalaHerramienta = (rect.width / pantalla.width).clamp(0.05, 1.2);
-    final escalaCara = (rect.width / desde.width).clamp(0.05, 10.0);
+    final esquinas = reposo ? 0.0 : (ui.lerpDouble(radio, 34, vc)! * (1 - _tramo(0.92, 1))).clamp(0.0, 60.0);
 
-    final cara = 1 - Curves.easeOut.transform(_tramo(0.0, 0.42));
-    final herramienta = Curves.easeOut.transform(_tramo(0.12, 0.6));
-    final desenfoqueHerramienta = 14 * (1 - Curves.easeOutCubic.transform(_tramo(0.1, 0.72)));
-    final sombra = math.sin(vc * math.pi);
+    final cara = reposo ? 0.0 : 1 - Curves.easeOut.transform(_tramo(0.0, 0.3));
+    final herramienta = reposo ? 1.0 : Curves.easeOut.transform(_tramo(0.06, 0.45));
+    final sombra = reposo ? 0.0 : math.sin(vc * math.pi);
+    final fondo = Theme.of(context).scaffoldBackgroundColor;
 
-    return Stack(children: [
-      // Lo de detrás: desenfoque y un velo oscuro que crecen con la apertura.
-      Positioned.fill(
-        child: IgnorePointer(
+    // La estructura es SIEMPRE la misma (mismos hijos, mismo orden) para que la herramienta no se
+    // recoloque en el árbol al acabar; en reposo, cada pieza se queda en nada.
+    return Stack(fit: StackFit.expand, children: [
+      // 0 · Lo de detrás: desenfoque y velo cálido que crecen con la apertura. Cuando la herramienta
+      // tapa la pantalla entera ya no se ve, y se quita.
+      if (vc > 0.001 && vc < 0.999)
+        IgnorePointer(
           child: BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: 22 * vc, sigmaY: 22 * vc),
+            filter: ui.ImageFilter.blur(sigmaX: 18 * vc, sigmaY: 18 * vc),
             child: ColoredBox(color: const Color(0xFF3A1F1A).withValues(alpha: 0.24 * vc)),
           ),
-        ),
-      ),
-      Positioned.fromRect(
-        rect: rect,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(esquinas),
-            boxShadow: [
-              BoxShadow(color: Colors.black.withValues(alpha: 0.22 * sombra), blurRadius: 50, offset: Offset(0, 24 * sombra)),
-            ],
+        )
+      else
+        const SizedBox.shrink(),
+      // 1 · La sombra de la ventana, que se levanta a mitad de camino.
+      if (sombra > 0.01)
+        Positioned.fromRect(
+          rect: rect,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(esquinas),
+                boxShadow: [
+                  BoxShadow(color: Colors.black.withValues(alpha: 0.2 * sombra), blurRadius: 40, offset: Offset(0, 20 * sombra)),
+                ],
+              ),
+            ),
           ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(esquinas),
-            child: Stack(children: [
-              const Positioned.fill(child: ColoredBox(color: Colors.white)),
-              // La herramienta: a tamaño completo, escalada al ancho del rectángulo, de desenfocada a nítida.
-              Positioned.fill(
+        )
+      else
+        const SizedBox.shrink(),
+      // 2 · La ventana: la herramienta a pantalla completa, recortada al rectángulo que crece.
+      ClipRRect(
+        clipper: _Ventana(RRect.fromRectAndRadius(rect, Radius.circular(esquinas))),
+        clipBehavior: reposo ? Clip.none : Clip.antiAlias,
+        child: Stack(fit: StackFit.expand, children: [
+          // El papel de la herramienta, mientras ella aparece.
+          IgnorePointer(child: ColoredBox(color: reposo ? Colors.transparent : fondo)),
+          Opacity(opacity: herramienta, child: child),
+          if (vistaPrevia != null && cara > 0)
+            Positioned(
+              left: rect.left,
+              top: rect.top,
+              width: desde.width,
+              height: desde.height,
+              child: IgnorePointer(
                 child: Opacity(
-                  opacity: herramienta,
-                  child: ImageFiltered(
-                    imageFilter: ui.ImageFilter.blur(sigmaX: desenfoqueHerramienta, sigmaY: desenfoqueHerramienta),
-                    child: OverflowBox(
-                      alignment: Alignment.topCenter,
-                      minWidth: pantalla.width,
-                      maxWidth: pantalla.width,
-                      minHeight: pantalla.height,
-                      maxHeight: pantalla.height,
-                      child: Transform.scale(scale: escalaHerramienta, alignment: Alignment.topCenter, child: child),
-                    ),
-                  ),
+                  opacity: cara,
+                  // La cara se pinta fuera de la pantalla de la herramienta: necesita su Material
+                  // para heredar el estilo de texto del tema.
+                  child: Material(type: MaterialType.transparency, child: vistaPrevia),
                 ),
               ),
-              // La cara de la tarjeta, creciendo con el rectángulo y fundiéndose.
-              if (vistaPrevia != null && cara > 0)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: Opacity(
-                      opacity: cara,
-                      child: OverflowBox(
-                        alignment: Alignment.topLeft,
-                        minWidth: desde.width,
-                        maxWidth: desde.width,
-                        minHeight: desde.height,
-                        maxHeight: desde.height,
-                        child: Transform.scale(
-                          scale: escalaCara,
-                          alignment: Alignment.topLeft,
-                          // La cara se pinta fuera de la pantalla de la herramienta: necesita su
-                          // Material para heredar el estilo de texto del tema.
-                          child: Material(type: MaterialType.transparency, child: vistaPrevia),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ]),
-          ),
-        ),
+            )
+          else
+            const SizedBox.shrink(),
+        ]),
       ),
     ]);
   }
+}
+
+/// El recorte de la ventana: un rectángulo redondeado en coordenadas de pantalla.
+class _Ventana extends CustomClipper<RRect> {
+  const _Ventana(this.rrect);
+
+  final RRect rrect;
+
+  @override
+  RRect getClip(Size size) => rrect;
+
+  @override
+  bool shouldReclip(_Ventana oldClipper) => oldClipper.rrect != rrect;
 }
 
 /// Abre [pantalla] desde la tarjeta [desde] con la transición de la D. Sin rectángulo de origen

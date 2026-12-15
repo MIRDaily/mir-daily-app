@@ -553,7 +553,26 @@ abstract class PackGameBase extends FlameGame {
     cardsBehind.fadeOut();
     dismissPackVisuals();
 
+    // Una variante que pinta su propio premio (ver `DailyAlternativo`): el sobre se va igual, pero
+    // las cartas no salen aquí. Se avisa en el acto y lo que sigue lo pinta la app.
+    if (soloApertura) {
+      onComplete(specialties);
+      return;
+    }
+
     _dealCards();
+  }
+
+  /// Solo el gesto: al abrirse, el sobre se va como siempre y se avisa a [onComplete] sin repartir
+  /// las cartas de Flame. Apagado (lo de siempre) salvo con un `DailyAlternativo` activo, que lo
+  /// enciende [QuizScreen] al montar el juego.
+  bool soloApertura = false;
+
+  /// Por dónde salen las cartas (la boca del sobre, del tamaño de una carta), en coordenadas del
+  /// juego, que son las del `GameWidget`.
+  Rect get bocaDelSobre {
+    final o = cardsOrigin;
+    return Rect.fromLTWH(o.x, o.y, cardWidth, cardHeight);
   }
 
   void _dealCards() {

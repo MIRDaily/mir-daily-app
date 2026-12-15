@@ -431,6 +431,11 @@ class Deck {
   /// Cuándo se creó. Lo usa el orden por antigüedad de la galería.
   final DateTime? createdAt;
 
+  /// Cuándo se guardó en él una pregunta por última vez (`decks.last_saved_at`, lo escribe el
+  /// backend en cada guardado, desde la web o desde la app). Null si nunca se guardó nada. Lo usa
+  /// el orden del selector nuevo de «guardar en un mazo» (`almacen_selector_mazos.dart`).
+  final DateTime? lastSavedAt;
+
   const Deck({
     required this.id,
     required this.name,
@@ -443,6 +448,7 @@ class Deck {
     this.bannerGradient,
     this.totalItems = 0,
     this.createdAt,
+    this.lastSavedAt,
   });
 
   /// El mazo automático de fallos: su contenido cambia solo con cada acierto
@@ -476,6 +482,8 @@ class Deck {
       totalItems: ((json['total_items'] ?? 0) as num).round(),
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? '')
           ?.toLocal(),
+      lastSavedAt: DateTime.tryParse(json['last_saved_at']?.toString() ?? '')
+          ?.toLocal(),
     );
   }
 
@@ -499,6 +507,7 @@ class Deck {
           : bannerGradient as String?,
       totalItems: totalItems,
       createdAt: createdAt,
+      lastSavedAt: lastSavedAt,
     );
   }
 }
@@ -808,12 +817,20 @@ class SimResult {
   /// Resultado ternario del backend: 'correct' | 'wrong' | 'blank'.
   final String? result;
 
+  /// La opción que se eligió (0-based), si el servidor la devuelve (en `/finish` y `/resume`).
+  final int? selectedIndex;
+
+  /// El Ministerio la anuló: no puntúa, se contestara lo que se contestara.
+  final bool anulada;
+
   const SimResult({
     required this.questionId,
     required this.correctIndex,
     this.explanation,
     required this.isCorrect,
     this.result,
+    this.selectedIndex,
+    this.anulada = false,
   });
 
   bool get isBlank => result == 'blank';
@@ -824,6 +841,8 @@ class SimResult {
         explanation: j['explanation'] as String?,
         isCorrect: (j['isCorrect'] ?? false) as bool,
         result: j['result'] as String?,
+        selectedIndex: j['selectedIndex'] is num ? (j['selectedIndex'] as num).toInt() : null,
+        anulada: j['anulada'] == true,
       );
 }
 
@@ -894,6 +913,13 @@ class SimSession {
   final DateTime? finishedAt;
   final List<String> subjects;
 
+  /// normal | smart (a tu medida) | exam (modo examen).
+  final String kind;
+
+  /// Aciertos − fallos/3 y nota sobre 10, calculadas en la base de datos.
+  final double? netas;
+  final double? nota;
+
   const SimSession({
     required this.id,
     required this.mode,
@@ -905,7 +931,20 @@ class SimSession {
     this.startedAt,
     this.finishedAt,
     this.subjects = const [],
+    this.kind = 'normal',
+    this.netas,
+    this.nota,
   });
+
+  bool get esExamen => kind == 'exam';
+
+  /// Lo que duró. En un examen el reloj no se para, así que es de principio a fin; en los demás, la suma del
+  /// tiempo en cada pregunta.
+  int get duracionSegundos {
+    final a = startedAt, b = finishedAt;
+    if (!esExamen || a == null || b == null || !b.isAfter(a)) return timeSpentSeconds;
+    return b.difference(a).inSeconds;
+  }
 
   double get accuracy =>
       totalQuestions > 0 ? correctCount / totalQuestions : 0;
@@ -928,6 +967,9 @@ class SimSession {
         subjects: ((j['subjects'] ?? const []) as List)
             .map((e) => '$e')
             .toList(),
+        kind: (j['kind'] ?? 'normal') as String,
+        netas: j['netas'] is num ? (j['netas'] as num).toDouble() : null,
+        nota: j['nota'] is num ? (j['nota'] as num).toDouble() : null,
       );
 }
 

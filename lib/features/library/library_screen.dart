@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../core/diseno/orden_nuevo.dart';
+import '../../core/diseno/piezas_orden.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/models/analytics.dart';
@@ -37,14 +40,43 @@ class _LibraryScreenState extends State<LibraryScreen> {
   final _busca = TextEditingController();
   CategoriaAsignatura? _filtro;
 
+  /// Orden nuevo: el índice de guías ya ha llegado (o ha fallado). La lista lo espera para no
+  /// estirar las tarjetas al aparecer la etiqueta «Guía» un instante después.
+  bool _guiasListas = false;
+
+  /// Orden nuevo: la lista salió de lo recordado de esta sesión (sin fundido de entrada).
+  bool _deRecuerdo = false;
+
   @override
   void initState() {
     super.initState();
+    if (OrdenNuevo.leer(context)) {
+      final r = RecuerdoOrden.leer<(List<AsignaturaCatalogo>, Recuento?, Map<int, SubjectHeatmapCell>, IndiceGuias?)>(context, 'biblioteca');
+      if (r != null) {
+        _arbol = r.$1;
+        _recuento = r.$2;
+        _acierto = r.$3;
+        _guias = r.$4;
+        _guiasListas = true;
+        _deRecuerdo = true;
+      }
+    }
     _busca.addListener(() => setState(() {}));
     _cargar();
     GuiasAssets.indice().then((i) {
       if (mounted) setState(() => _guias = i);
-    }).catchError((Object _) {});
+    }).catchError((Object _) {}).whenComplete(() {
+      if (mounted) setState(() => _guiasListas = true);
+      _recordar();
+    });
+  }
+
+  /// Orden nuevo: guarda lo último visto para la próxima vez que se abra.
+  void _recordar() {
+    final a = _arbol;
+    if (a != null && mounted && OrdenNuevo.leer(context)) {
+      RecuerdoOrden.guardar(context, 'biblioteca', (a, _recuento, _acierto, _guias));
+    }
   }
 
   @override
@@ -72,6 +104,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       final h = await api.getSubjectHeatmap(AnalyticsWindow.all, AnalyticsMode.all);
       if (mounted) setState(() => _acierto = {for (final s in h.subjects) s.subjectId: s});
     } catch (_) {}
+    _recordar();
   }
 
   List<TarjetaAsignatura> get _tarjetas {
@@ -100,13 +133,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Widget build(BuildContext context) {
     final sin = _recuento?.sinClasificar;
     final tarjetas = _tarjetas;
+    // Orden nuevo (core/diseno/orden_nuevo.dart): el título una vez, textos que no cambian de alto
+    // al contar y la lista entera de una vez.
+    final nuevo = OrdenNuevo.de(context);
+    // Con la cabecera compacta (core/diseno/cabecera_compacta.dart), el título va en la barra.
+    final enBarra = cabeceraEnBarra(context);
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: AppColors.background,
-        surfaceTintColor: Colors.transparent,
-        title: const Text('Biblioteca', style: TextStyle(color: kInk, fontWeight: FontWeight.w900)),
-      ),
+      appBar: enBarra
+          ? barraOrden(titulo: 'Biblioteca')
+          : AppBar(
+              backgroundColor: AppColors.background,
+              surfaceTintColor: Colors.transparent,
+              title: nuevo ? null : const Text('Biblioteca', style: TextStyle(color: kInk, fontWeight: FontWeight.w900)),
+            ),
       body: SafeArea(
         child: RefreshIndicator(
           color: AppColors.primary,
@@ -116,6 +156,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 40),
               children: [
+                if (nuevo)
+                  CabeceraOrden(titulo: 'Biblioteca', frase: 'Tu material y las preguntas MIR de cada tema.', enBarra: enBarra)
+                else ...[
                 const StickerHero(
                   badge: 'Biblioteca',
                   badgeIcon: Icons.local_library_rounded,
@@ -123,6 +166,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   subtitle: 'Cada asignatura con tus mapas, flashcards y resúmenes, junto a las preguntas MIR de cada tema.',
                 ),
                 const SizedBox(height: 16),
+                ],
                 if (_error != null) EstadoBiblioteca(_error!, error: true),
                 StickerCard(
                   depth: 5,
@@ -150,7 +194,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             style: const TextStyle(color: kInk, fontSize: 16, fontWeight: FontWeight.w900)),
                         const SizedBox(height: 2),
                         Text(
-                          _recuento == null
+                          // Orden nuevo: una frase fija; la cifra ya va en el título, en su línea.
+                          nuevo
+                              ? 'Lo que aún no está en una asignatura.'
+                              : _recuento == null
                               ? 'Contando tu material…'
                               : sin != null && sin.total > 0
                                   ? '${textoCuenta(sin)} sin carpeta. Muévelos a su asignatura para verlos junto a sus preguntas.'
@@ -189,10 +236,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   ]),
                 ),
                 const SizedBox(height: 14),
-                if (_arbol == null && _error == null)
+                if (nuevo && _error == null && (_arbol == null || !_guiasListas))
+                  const EsperaOrden(alto: 320)
+                else if (_arbol == null && _error == null)
                   const EstadoBiblioteca('Cargando las asignaturas…')
                 else if (tarjetas.isEmpty && _arbol != null)
                   EstadoBiblioteca('Nada con «${_busca.text}».')
+                else if (nuevo && !_deRecuerdo)
+                  AparicionOrden(child: Column(children: [for (final t in tarjetas) _tarjeta(t)]))
                 else
                   for (final t in tarjetas) _tarjeta(t),
               ],

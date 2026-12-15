@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../core/diseno/orden_nuevo.dart';
+import '../../core/diseno/piezas_orden.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/models/resumen.dart';
@@ -32,9 +35,20 @@ class _ResumenesScreenState extends State<ResumenesScreen> {
   bool _loading = true;
   bool _iaDisponible = false;
 
+  /// Orden nuevo: la lista salió de lo recordado de esta sesión (sin fundido de entrada).
+  bool _deRecuerdo = false;
+
   @override
   void initState() {
     super.initState();
+    if (OrdenNuevo.leer(context)) {
+      final r = RecuerdoOrden.leer<List<GrupoResumen>>(context, 'resumenes');
+      if (r != null) {
+        _grupos = r;
+        _loading = false;
+        _deRecuerdo = true;
+      }
+    }
     _load();
     _comprobarIa();
   }
@@ -59,6 +73,7 @@ class _ResumenesScreenState extends State<ResumenesScreen> {
     try {
       final grupos = await context.read<ResumenesApi>().listarGrupos();
       if (!mounted) return;
+      if (OrdenNuevo.leer(context)) RecuerdoOrden.guardar(context, 'resumenes', grupos);
       setState(() {
         _grupos = grupos;
         _loading = false;
@@ -232,11 +247,15 @@ class _ResumenesScreenState extends State<ResumenesScreen> {
       listo: !_loading && _error == null,
       child: Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: AppColors.background,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-      ),
+      // Con la cabecera compacta (core/diseno/cabecera_compacta.dart), el título y sus dos botones
+      // van en la barra.
+      appBar: cabeceraEnBarra(context)
+          ? barraOrden(titulo: 'Resúmenes', acciones: _accionesOrden())
+          : AppBar(
+              backgroundColor: AppColors.background,
+              surfaceTintColor: Colors.transparent,
+              elevation: 0,
+            ),
       floatingActionButton: Padding(
         padding: const EdgeInsets.only(bottom: 4, right: 4),
         child: TutorialAncla(
@@ -255,7 +274,7 @@ class _ResumenesScreenState extends State<ResumenesScreen> {
           onRefresh: _load,
           child: CustomScrollView(
             physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-            slivers: [
+            slivers: OrdenNuevo.de(context) ? _sliversOrden() : [
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 6, 20, 22),
@@ -310,6 +329,69 @@ class _ResumenesScreenState extends State<ResumenesScreen> {
       ),
       ),
     );
+  }
+
+  /// Los dos botones de la cabecera del orden nuevo (Crear con IA, si hay, y Papelera): en la
+  /// cabecera o, con la cabecera compacta, en la barra.
+  List<Widget> _accionesOrden() => [
+        if (_iaDisponible) InkIconButton(icon: Icons.auto_awesome_rounded, tooltip: 'Crear con IA', onTap: _crearConIa),
+        InkIconButton(icon: Icons.delete_outline_rounded, tooltip: 'Papelera', onTap: _abrirPapeleraGrupos),
+      ];
+
+  /// La pantalla en el orden nuevo (core/diseno/orden_nuevo.dart):
+  ///  - cabecera corta; Papelera y Crear con IA como botones de icono, así que la IA, que se
+  ///    comprueba aparte, ya no la hace crecer al llegar;
+  ///  - sin las cifras de resumen en la cabecera (llegaban tarde y la estiraban dos filas);
+  ///  - primero los grupos; la previsión, que carga por su cuenta, debajo, donde no empuja nada;
+  ///  - mientras carga, el sitio de la lista vacío; al llegar, de un fundido.
+  List<Widget> _sliversOrden() {
+    final grupos = _grupos ?? const <GrupoResumen>[];
+    final List<Widget> lista;
+    if (_loading) {
+      lista = const [SliverToBoxAdapter(child: EsperaOrden(alto: 360))];
+    } else if (_error != null || grupos.isEmpty) {
+      lista = _contenido();
+    } else {
+      final tarjetas = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const TutorialAncla(nombre: anclaResumenesZona, child: SectionLabel('Tus grupos')),
+          for (final (i, g) in grupos.indexed)
+            () {
+              final tarjeta = _GrupoCard(
+                grupo: g,
+                onAbrir: () => _abrir(g),
+                onEstudiar: () => _estudiar(g),
+                onBorrar: () => _confirmarBorrado(g),
+              );
+              return i == 0 ? TutorialAncla(nombre: anclaResumenesZona, child: tarjeta) : tarjeta;
+            }(),
+        ]),
+      );
+      lista = [SliverToBoxAdapter(child: _deRecuerdo ? tarjetas : AparicionOrden(child: tarjetas))];
+    }
+    return [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
+          child: CabeceraOrden(
+            titulo: 'Resúmenes',
+            frase: 'Párrafos con los datos clave tapados para recordarlos.',
+            acciones: _accionesOrden(),
+            enBarra: cabeceraEnBarra(context),
+          ),
+        ),
+      ),
+      ...lista,
+      if (!_loading && _error == null && grupos.isNotEmpty)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+            child: PanelPrevisionResumenes(recarga: _recarga),
+          ),
+        ),
+      const SliverToBoxAdapter(child: SizedBox(height: 96)),
+    ];
   }
 
   List<Widget> _contenido() {

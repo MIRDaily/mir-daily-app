@@ -111,3 +111,11 @@ export function stripSVG(kind, { w = 320, h = 104, label = '' } = {}) {
     ${label ? `<text x="8" y="16" font-family="Lexend,sans-serif" font-size="11" font-weight="600" fill="#B87A6F">${label}</text>` : ''}
   </svg>`;
 }
+
+/** Duración (s) de cada tira y posición x de un instante, para dibujar marcas encima. */
+export const TIRA_DUR = DUR;
+export const xTira = (t, w = 320) => 2 + t * ((w - 4) / DUR);
+/** Latidos de una tira: instante del QRS (o de la P suelta), si es solo P y su PR. */
+export function latidosTira(kind) {
+  return build(kind).beats.map((b) => ({ t: b.t, soloP: b.m.r === 0 && b.m.p > 0, conP: b.m.p > 0 && b.m.r !== 0, pr: b.m.pr, ancho: b.m.qrsW || 1 }));
+}

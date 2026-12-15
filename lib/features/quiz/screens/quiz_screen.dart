@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flame/game.dart';
 import 'package:provider/provider.dart';
+import '../../../core/diseno/daily_alternativo.dart';
 import '../../../core/responsive/breakpoints.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/providers/daily_provider.dart';
@@ -45,6 +46,12 @@ class _QuizScreenState extends State<QuizScreen>
 
   /// El estilo con el que se montó [_game], para saber si hay que rehacerlo.
   PackOpeningStyle? _gameStyle;
+
+  /// Si [_game] se montó para una variante que pinta su propio premio (ver [DailyAlternativo]).
+  bool _gameAlternativo = false;
+
+  /// La zona del juego, para saber dónde queda la boca del sobre en pantalla.
+  final GlobalKey _zonaJuego = GlobalKey();
 
   // Animación de entrada del daily (fundido + escala) al abrir la app.
   late AnimationController _dailyEntry;
@@ -99,12 +106,12 @@ class _QuizScreenState extends State<QuizScreen>
   /// intacto. A media apertura no: las cartas ya vienen en camino y cambiar de
   /// animación por debajo sería un salto sin sentido —y le quitaría el avance
   /// a quien está a punto de abrirlo—.
-  void _ensureGame(DailyProvider daily, PackOpeningStyle style) {
+  void _ensureGame(DailyProvider daily, PackOpeningStyle style, {bool alternativo = false}) {
     if (daily.questions.isEmpty) return;
 
     final actual = _game;
     if (actual != null) {
-      if (_gameStyle == style) return;
+      if (_gameStyle == style && _gameAlternativo == alternativo) return;
       if (actual.openProgress > 0 || actual.opened) return;
       actual.setVisible(false); // para su bucle antes de soltarlo
     }
@@ -113,6 +120,7 @@ class _QuizScreenState extends State<QuizScreen>
         daily.questions.map((q) => q.subject ?? 'General').toList();
 
     _gameStyle = style;
+    _gameAlternativo = alternativo;
     _game = switch (style) {
       PackOpeningStyle.tear => PackOpeningGame(
           specialties: specialties,
@@ -127,7 +135,9 @@ class _QuizScreenState extends State<QuizScreen>
           onComplete: _onPackOpeningComplete,
         ),
     };
-    _game!.setVisible(widget.isVisible);
+    _game!
+      ..soloApertura = alternativo
+      ..setVisible(widget.isVisible);
   }
 
   Future<void> _onPackOpeningComplete(List<String> specialties) async {
@@ -136,9 +146,15 @@ class _QuizScreenState extends State<QuizScreen>
     HapticFeedback.mediumImpact();
     _setPackState(false);
 
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const DailyQuizScreen()),
-    );
+    final alternativo = DailyAlternativo.leer(context);
+    if (alternativo != null && _gameAlternativo) {
+      // La variante sigue desde la boca del sobre (en pantalla) con lo suyo.
+      await Navigator.of(context).push(alternativo.flujo(context, specialties, _bocaEnPantalla()));
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const DailyQuizScreen()),
+      );
+    }
 
     // De vuelta del quiz: el estado pasa a "completed" y se muestra
     // "¡Daily completado!" directamente. Ya se han visto el sobre, el quiz y
@@ -149,6 +165,20 @@ class _QuizScreenState extends State<QuizScreen>
         _gameStyle = null;
         _quizPushed = false;
       });
+    }
+  }
+
+  /// Dónde queda la boca del sobre en la pantalla, o null si no se puede medir.
+  Rect? _bocaEnPantalla() {
+    final juego = _game;
+    final caja = _zonaJuego.currentContext?.findRenderObject();
+    if (juego == null || caja is! RenderBox || !caja.hasSize) return null;
+    try {
+      final b = juego.bocaDelSobre;
+      return caja.localToGlobal(b.topLeft) & b.size;
+    } catch (_) {
+      // El juego aún no se ha maquetado (no tiene tamaño): se sale del centro.
+      return null;
     }
   }
 
@@ -216,6 +246,8 @@ class _QuizScreenState extends State<QuizScreen>
         _setPackState(false);
         // Directo a "¡Daily completado!": no hay nada que cargar, y el sobre,
         // el quiz y el carrusel de resultados ya se han visto.
+        final alternativo = DailyAlternativo.de(context);
+        if (alternativo != null) return alternativo.completado(context);
         return _buildCompleted();
 
       case DailyStatus.ready:
@@ -223,7 +255,11 @@ class _QuizScreenState extends State<QuizScreen>
       case DailyStatus.submitting:
         // Se observa el estilo: al cambiarlo desde el selector, este build se
         // repite y _ensureGame cambia el juego por el del otro estilo.
-        _ensureGame(daily, context.watch<SettingsProvider>().packOpeningStyle);
+        _ensureGame(
+          daily,
+          context.watch<SettingsProvider>().packOpeningStyle,
+          alternativo: DailyAlternativo.de(context) != null,
+        );
         if (_game == null) {
           return _buildLoading('Preparando las preguntas...');
         }
@@ -432,6 +468,7 @@ class _QuizScreenState extends State<QuizScreen>
           // La leyenda de siglas se apila encima (no es un overlay de Flame
           // para no tener que registrar builders en los tests del juego).
           child: Stack(
+            key: _zonaJuego,
             children: [
               GameWidget(key: ValueKey(_gameStyle), game: _game!),
               ValueListenableBuilder<bool>(

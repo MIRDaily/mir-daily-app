@@ -10,24 +10,34 @@
 ═══════════════════════════════════════════════════════════════════════════ */
 
 // Cada fase mapea una parte de la mecánica eléctrica con su huella en el ECG.
+// Tiempos (a 75 lpm, ciclo de 0,8 s) según los valores de electrofisiología:
+//   · el impulso entra en el nodo AV a mitad de la P (intervalo PA 25–55 ms);
+//   · nodo AV (AH) 50–120 ms y His-Purkinje (HV) 35–55 ms: ambos caen en el
+//     segmento PR y no se ven en el ECG de superficie (muy poca masa);
+//   · el QRS empieza cuando se activa el músculo ventricular (tabique primero).
+// Velocidades de conducción: Guyton y Hall, Tratado de fisiología médica, cap. 10.
 export const PHASES = [
-  { id: 'sa',    t0: 0.00, t1: 0.05, struct: 'sa',    wave: 'P',  color: '#D4978C',
-    title: 'Nodo sinusal', text: 'El marcapasos fisiológico dispara el impulso.' },
-  { id: 'atria', t0: 0.05, t1: 0.13, struct: 'atria', wave: 'P',  color: '#D4978C',
-    title: 'Despolarización auricular', text: 'El impulso recorre las aurículas → onda P.' },
-  { id: 'av',    t0: 0.13, t1: 0.21, struct: 'av',    wave: 'PR', color: '#C9A24A',
-    title: 'Retraso en el nodo AV', text: 'Pausa fisiológica → segmento PR (línea isoeléctrica).' },
-  { id: 'his',   t0: 0.21, t1: 0.24, struct: 'his',   wave: 'QRS', color: '#7CA3C9',
-    title: 'Haz de His y ramas', text: 'El impulso baja rápido por el sistema His-Purkinje.' },
-  { id: 'vent',  t0: 0.24, t1: 0.31, struct: 'vent',  wave: 'QRS', color: '#7CA3C9',
-    title: 'Despolarización ventricular', text: 'Los ventrículos se activan → complejo QRS.' },
+  { id: 'sa',    t0: 0.00, t1: 0.04, struct: 'sa',    wave: '—',  color: '#D19A1C',
+    title: 'Nodo sinusal', text: 'Dispara. En el ECG aún no se ve nada.', vel: '' },
+  { id: 'ad',    t0: 0.04, t1: 0.085, struct: 'atria', wave: 'P',  color: '#D4978C',
+    title: 'Aurícula derecha', text: 'Primera mitad de la onda P.', vel: '0,3–1 m/s' },
+  { id: 'ai',    t0: 0.085, t1: 0.135, struct: 'atria', wave: 'P',  color: '#D4978C',
+    title: 'Aurícula izquierda', text: 'Final de la P; ya entra en el nodo AV.', vel: '0,3–1 m/s' },
+  { id: 'av',    t0: 0.135, t1: 0.175, struct: 'av',    wave: 'PR', color: '#C9A24A',
+    title: 'Nodo AV', text: 'Frena el impulso: segmento PR.', vel: '0,05 m/s', lento: true },
+  { id: 'his',   t0: 0.175, t1: 0.235, struct: 'his',   wave: 'PR', color: '#7CA3C9',
+    title: 'His y Purkinje', text: 'Rapidísimo pero invisible: sigue el PR.', vel: '1,5–4 m/s', rapido: true },
+  { id: 'vent',  t0: 0.235, t1: 0.31, struct: 'vent',  wave: 'QRS', color: '#6F9CCB',
+    title: 'Ventrículos', text: 'Tabique, punta y paredes: QRS.', vel: '0,3–0,5 m/s' },
   { id: 'st',    t0: 0.31, t1: 0.44, struct: 'vent',  wave: 'ST', color: '#8BA888',
-    title: 'Meseta', text: 'Ventrículos despolarizados y contraídos → segmento ST.' },
+    title: 'Meseta', text: 'Todo despolarizado: ST plano.', vel: '' },
   { id: 'trep',  t0: 0.44, t1: 0.64, struct: 'repol', wave: 'T',  color: '#8BA888',
-    title: 'Repolarización ventricular', text: 'Los ventrículos se recuperan → onda T.' },
+    title: 'Repolarización', text: 'De fuera adentro: T positiva.', vel: '' },
   { id: 'dias',  t0: 0.64, t1: 1.00, struct: 'none',  wave: '—',  color: '#A8A4A0',
-    title: 'Diástole eléctrica', text: 'Reposo: el corazón se llena y espera el próximo impulso.' },
+    title: 'Diástole', text: 'Reposo y llenado.', vel: '' },
 ];
+/** Nombre de la huella en el ECG de cada fase (para el modo «onda»). */
+export const NOMBRE_ONDA = { sa: 'Antes de la P', ad: 'Onda P', ai: 'Onda P', av: 'Segmento PR', his: 'Segmento PR', vent: 'Complejo QRS', st: 'Segmento ST', trep: 'Onda T', dias: 'Línea de base' };
 
 export function phaseAt(f) {
   const x = ((f % 1) + 1) % 1;

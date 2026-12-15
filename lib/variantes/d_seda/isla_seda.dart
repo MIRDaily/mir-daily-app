@@ -7,7 +7,11 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import 'package:provider/provider.dart';
+
+import '../../core/config/app_config.dart';
 import '../../core/models/tutoriales.dart';
+import '../../core/providers/auth_provider.dart';
 import '../../features/profile/screens/avisos_screen.dart' show GloboAvisos;
 import '../../features/progress/widgets/anillo_nivel.dart';
 import '../../features/tutorial/tutorial_ancla.dart';
@@ -109,6 +113,58 @@ class _IslaSedaState extends State<IslaSeda> with TickerProviderStateMixin {
   int? _atajoSobre;
   List<AtajoSeda> _atajosAbiertos = const [];
   Rect? _rectMenuVisible;
+
+  // ------------------------------------------------------ la foto del perfil
+  /// La foto de Perfil, hecha una vez por avatar: la isla se repinta en cada fotograma del arrastre y
+  /// así la imagen no se vuelve a montar.
+  int? _avatarId;
+  int? _fotoDe;
+  Widget? _foto;
+
+  Widget _fotoPerfil() {
+    final id = _avatarId;
+    if (id == null) return const SizedBox.shrink();
+    if (_fotoDe != id || _foto == null) {
+      _fotoDe = id;
+      _foto = Image.network(
+        AppConfig.avatarUrl(id),
+        key: ValueKey('d.isla.foto.$id'),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (context, error, stack) => const ColoredBox(
+          color: kAcentoSuaveSeda,
+          child: Center(child: Icon(Icons.person_rounded, size: 16, color: kAcentoProfundoSeda)),
+        ),
+      );
+    }
+    return _foto!;
+  }
+
+  /// La foto en su círculo, con el aro del nivel alrededor (y su número) y el globo de avisos. Bajo
+  /// la lente lleva un filo blanco, para que se despegue del coral.
+  Widget _iconoPerfil(double cerca, {double lado = 34}) {
+    final foto = lado * 0.74;
+    return GloboAvisos(
+      child: SizedBox(
+        width: lado,
+        height: lado,
+        child: Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
+          Container(
+            width: foto,
+            height: foto,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: kAcentoSuaveSeda,
+              border: Border.all(color: Colors.white.withValues(alpha: 0.4 + 0.6 * cerca), width: 1.4),
+            ),
+            child: ClipOval(child: _fotoPerfil()),
+          ),
+          // El aro y el número del nivel, encima (el aro queda por fuera de la foto).
+          AnilloNivel(lado: lado, child: const SizedBox.shrink()),
+        ]),
+      ),
+    );
+  }
 
   static const SpringDescription _muelleSuave = SpringDescription(mass: 1, stiffness: 320, damping: 26);
   static const SpringDescription _muelleVivo = SpringDescription(mass: 1, stiffness: 520, damping: 24);
@@ -336,6 +392,11 @@ class _IslaSedaState extends State<IslaSeda> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    try {
+      _avatarId = context.select<AuthProvider, int?>((a) => a.profile?.avatarId);
+    } on ProviderNotFoundException {
+      _avatarId = null;
+    }
     return LayoutBuilder(builder: (context, c) {
       final pantalla = c.biggest;
       final pad = MediaQuery.paddingOf(context);
@@ -523,7 +584,11 @@ class _IslaSedaState extends State<IslaSeda> with TickerProviderStateMixin {
         // Recogida: una píldora con el icono activo.
         final recogidaIcono = Opacity(
           opacity: (1 - ea * 1.6).clamp(0.0, 1.0),
-          child: Center(child: Icon(widget.items[activo].activo, color: kAcentoOscuroSeda, size: 24)),
+          child: Center(
+            child: widget.items[activo].perfil && _avatarId != null
+                ? _iconoPerfil(1)
+                : Icon(widget.items[activo].activo, color: kAcentoOscuroSeda, size: 24),
+          ),
         );
 
         return SizedBox(
@@ -616,7 +681,13 @@ class _IslaSedaState extends State<IslaSeda> with TickerProviderStateMixin {
     final escala = 1 + (0.06 + 0.24 * lupa) * cerca;
     final color = Color.lerp(kGrisSeda, Colors.white, cerca)!;
     final icono = Icon(cerca > 0.5 ? item.activo : item.icono, color: color, size: 24);
-    final dentro = item.perfil ? GloboAvisos(child: AnilloNivel(lado: 30, child: icono)) : icono;
+    // Perfil: la foto de la cuenta en vez del icono (mientras no hay sesión, el icono de siempre).
+    final Widget dentro;
+    if (item.perfil) {
+      dentro = _avatarId == null ? GloboAvisos(child: AnilloNivel(lado: 30, child: icono)) : _iconoPerfil(cerca);
+    } else {
+      dentro = icono;
+    }
     return Transform.scale(scale: escala, child: Semantics(label: item.nombre, button: true, child: dentro));
   }
 }

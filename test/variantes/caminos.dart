@@ -10,7 +10,10 @@ import 'package:mirdaily_app/variantes/c_hoy/paginas_hoy.dart';
 import 'package:mirdaily_app/variantes/comun/destinos.dart';
 import 'package:mirdaily_app/variantes/comun/secciones.dart';
 import 'package:mirdaily_app/variantes/comun/variante.dart';
-import 'package:mirdaily_app/variantes/d_seda/portadas_seda.dart';
+import 'package:mirdaily_app/variantes/d_seda/estilo_panel_seda.dart';
+import 'package:mirdaily_app/variantes/d_seda/estilo_studio_seda.dart';
+import 'package:mirdaily_app/variantes/d_seda/perfil/estilo_perfil_seda.dart';
+import 'package:mirdaily_app/variantes/d_seda/versus/estilo_versus_seda.dart';
 
 import 'arnes.dart';
 
@@ -31,10 +34,14 @@ Type tipoPortada(Variante v, Seccion s) => switch ((v, s)) {
       (Variante.c, Seccion.versus) => CapituloVersus,
       (Variante.c, Seccion.panel) => CapituloDatos,
       (Variante.c, Seccion.perfil) => CapituloTu,
-      (Variante.d, Seccion.studio) => PortadaStudioSeda,
-      (Variante.d, Seccion.versus) => PortadaVersusSeda,
-      (Variante.d, Seccion.panel) => PortadaPanelSeda,
-      (Variante.d, Seccion.perfil) => PortadaPerfilSeda,
+      // La D tiene dos Studio (liso y con pegatina, se elige en Perfil): vale cualquiera de los dos.
+      (Variante.d, Seccion.studio) => StudioSeda,
+      // Y dos Versus (el de siempre y el renovado, se elige en Perfil): vale cualquiera.
+      (Variante.d, Seccion.versus) => VersusSeda,
+      // También dos Panel (el de siempre y el tablero, se elige en Perfil): vale cualquiera.
+      (Variante.d, Seccion.panel) => PanelSeda,
+      // Y tres Perfil (el de siempre, Retrato y Capas, se elige en el propio Perfil): vale cualquiera.
+      (Variante.d, Seccion.perfil) => PerfilSeda,
     };
 
 /// La portada visible (las demás están montadas fuera de escena).
@@ -130,10 +137,27 @@ Future<void> abrirHerramientaPorTarjetaD(WidgetTester tester, Herramienta h) asy
   await tocar(tester, clave('d.her.${h.id}'), veces: 12);
 }
 
+/// Tras tocar una tarjeta de Studio en la D: espera, en fotogramas de 16 ms, a que la herramienta
+/// [id] esté montada. El Studio con pegatina enseña primero la pulsación (la tarjeta se hunde y
+/// vuelve) y abre después, así que lo que mide tiempos desde que se abre la herramienta empieza aquí.
+Future<void> esperarHerramienta(WidgetTester tester, String id) async {
+  final herramienta = find.byType(herramientaPorId(id).pantalla().runtimeType, skipOffstage: false);
+  for (var i = 0; i < 40 && herramienta.evaluate().isEmpty; i++) {
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  expect(herramienta, findsOneWidget, reason: 'se abre $id');
+}
+
 /// Toca una fila de ajustes del Perfil de [v].
 Future<void> tocarAjuste(WidgetTester tester, Variante v, String id) async {
   await irA(tester, v, Seccion.perfil);
   await bajarHasta(tester, clave('ajuste.$id'), lista: listaDe(v, Seccion.perfil));
+  if (v == Variante.d) {
+    // En los Perfil nuevos de la D hay accesos a la derecha: pegados arriba, caerían bajo la pastilla
+    // A·B·C·D (que solo existe en la app de comparar). A media pantalla, como los tocaría el dedo.
+    await Scrollable.ensureVisible(tester.element(clave('ajuste.$id')), alignment: 0.4);
+    await bombear(tester, 6);
+  }
   await tocar(tester, clave('ajuste.$id'), veces: 10);
 }
 

@@ -22,6 +22,8 @@ import '../../core/responsive/adaptive_modal.dart';
 import '../../core/services/haptics_service.dart';
 import '../../core/services/mapas_api.dart';
 import '../../core/theme/app_theme.dart';
+import '../../shared/animaciones/mapa_dibujandose.dart';
+import '../../shared/animaciones/pantalla_de_carga.dart';
 import '../../shared/sticker/sticker.dart';
 
 enum _Guardado { guardado, pendiente, guardando, error }
@@ -87,12 +89,15 @@ class _MapaScreenState extends State<MapaScreen> {
   }
 
   Future<void> _cargar() async {
+    final reloj = Stopwatch()..start();
     setState(() {
       _cargando = true;
       _error = null;
     });
     try {
       final m = await _api.abrir(widget.mapaId);
+      // Si la pantalla de carga llegó a salir, que no sea un destello.
+      await esperarCargaVisible(reloj);
       if (!mounted) return;
       if (m == null) {
         setState(() {
@@ -117,6 +122,7 @@ class _MapaScreenState extends State<MapaScreen> {
         _tamanos.clear();
       });
     } catch (e) {
+      await esperarCargaVisible(reloj);
       if (!mounted) return;
       setState(() {
         _cargando = false;
@@ -371,11 +377,25 @@ class _MapaScreenState extends State<MapaScreen> {
       ),
       body: SafeArea(
         top: false,
-        child: _cargando
-            ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
-            : doc == null
-            ? _Error(mensaje: _error ?? 'No se pudo abrir el mapa', onReintentar: _cargar)
-            : _cuerpo(doc),
+        // Fundido de la carga al mapa, en vez de un corte en seco.
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 240),
+          layoutBuilder: (actual, anteriores) =>
+              Stack(fit: StackFit.expand, children: [...anteriores, if (actual != null) actual]),
+          child: KeyedSubtree(
+            key: ValueKey(_cargando),
+            child: _cargando
+                ? PantallaDeCarga(
+                    animacion: const MapaDibujandose(),
+                    titulo: 'Abriendo el mapa',
+                    detalle: (widget.titulo ?? '').trim().isEmpty ? null : widget.titulo!.trim(),
+                    fondo: const Color(0xFFFAF7F4),
+                  )
+                : doc == null
+                ? _Error(mensaje: _error ?? 'No se pudo abrir el mapa', onReintentar: _cargar)
+                : _cuerpo(doc),
+          ),
+        ),
       ),
     );
   }

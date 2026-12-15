@@ -1,9 +1,13 @@
+import 'dart:async';
+import 'dart:math' show Random;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
+
+import '../../core/services/haptics_service.dart';
 
 // La estética de la variante D: el papel de la marca (el mismo que el del daily), tinta casi negra
 // para el texto y el coral de MIRDaily como protagonista (la lente de la isla, lo destacado, los
@@ -30,6 +34,42 @@ const LinearGradient kDegradadoCoral = LinearGradient(
   end: Alignment.bottomRight,
   colors: [Color(0xFFEBAA9C), Color(0xFFD9867A)],
 );
+
+/// La hora de la D (la cuenta atrás hasta el sobre de mañana). Los tests la fijan para que las
+/// capturas no cambien con el reloj.
+DateTime Function() relojSeda = DateTime.now;
+
+/// El azar de la D (el barajado de las cartas del daily). Los tests le ponen semilla.
+Random azarSeda = Random();
+
+/// La vibración del daily de la D, por el vibrador nativo ([HapticsService]): en OnePlus, Oppo o
+/// Realme, el háptico de Flutter suele quedar callado por un ajuste del sistema aunque el móvil
+/// vibre. Si el canal nativo no está, cae al de Flutter.
+abstract final class VibraSeda {
+  /// Un tic finísimo: elegir, una carta que se da la vuelta, una que se posa.
+  static void tic() => _patron(const [0, 9], const [0, 70], HapticFeedback.selectionClick);
+
+  /// Un toque suave: pasar de pregunta, una carta que cae en la mano.
+  static void toque() => unawaited(HapticsService.light());
+
+  /// Un golpe: empezar, cuadrar el mazo, terminar.
+  static void golpe() => unawaited(HapticsService.medium());
+
+  /// Dos toques que suben: ha ido bien (el daily, enviado).
+  static void bien() => _patron(const [0, 18, 70, 30], const [0, 110, 0, 210], HapticFeedback.mediumImpact);
+
+  /// Algo no ha salido (el envío ha fallado).
+  static void mal() => _patron(const [0, 40, 60, 40], const [0, 160, 0, 160], HapticFeedback.heavyImpact);
+
+  /// La celebración (confeti).
+  static void celebrar() => unawaited(HapticsService.strong());
+
+  static void _patron(List<int> tiempos, List<int> fuerzas, Future<void> Function() reserva) {
+    unawaited(HapticsService.pattern(tiempos, fuerzas).then((ok) {
+      if (!ok) reserva();
+    }));
+  }
+}
 
 /// La curva «enfática» de la D: arranca rápido y se posa despacio.
 const Cubic kCurvaSeda = Cubic(0.2, 0.9, 0.2, 1);
@@ -123,6 +163,18 @@ class _PulsableState extends State<Pulsable> with SingleTickerProviderStateMixin
   }
 }
 
+/// Ancho de lectura de una página de la D: el de siempre.
+const double kAnchoPaginaSeda = 680;
+
+/// Ancho de las páginas que aprovechan una tablet apaisada (Studio y el Panel en tablero).
+const double kAnchoPaginaAnchaSeda = 1080;
+
+/// Si es una tablet en horizontal: ahí Studio y el Panel se abren a lo ancho.
+bool tabletApaisadaSeda(BuildContext context) {
+  final s = MediaQuery.sizeOf(context);
+  return s.width > s.height && s.shortestSide >= 600;
+}
+
 /// Una página de la D: título grande que, al bajar, se convierte en una barra compacta translúcida
 /// con el título pequeño. Avisa del sentido del scroll ([alDesplazar]) para que la isla se recoja.
 class PaginaSeda extends StatefulWidget {
@@ -133,10 +185,14 @@ class PaginaSeda extends StatefulWidget {
     this.subtitulo,
     this.cabecera,
     this.recargar,
+    this.anchoMaximo = kAnchoPaginaSeda,
   });
 
   final String titulo;
   final String? subtitulo;
+
+  /// Hasta dónde llega el contenido a lo ancho; en pantallas más anchas, centrado.
+  final double anchoMaximo;
 
   /// Sustituye al título grande (el Perfil pone su avatar); la barra compacta sigue diciendo [titulo].
   final Widget? cabecera;
@@ -167,7 +223,7 @@ class _PaginaSedaState extends State<PaginaSeda> {
   Widget build(BuildContext context) {
     final pad = MediaQuery.paddingOf(context);
     final ancho = MediaQuery.sizeOf(context).width;
-    final lateral = ancho > 720 ? (ancho - 680) / 2 : 20.0;
+    final lateral = ancho > widget.anchoMaximo + 40 ? (ancho - widget.anchoMaximo) / 2 : 20.0;
     final lista = ListView(
       physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
       // Las portadas son cortas: se construyen enteras para que la mascota pueda señalar cualquier
@@ -278,8 +334,22 @@ class _EntradaTitulo extends StatefulWidget {
 }
 
 class _EntradaTituloState extends State<_EntradaTitulo> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 700))
-    ..forward();
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
+  bool _decidido = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_decidido) return;
+    _decidido = true;
+    // Construido fuera de la vista (la tira de secciones precarga las que no se ven): ya en su
+    // sitio. Así, al deslizar hasta su sección, llega terminado y no entrando a medias.
+    if (TickerMode.valuesOf(context).enabled) {
+      _c.forward();
+    } else {
+      _c.value = 1;
+    }
+  }
 
   @override
   void dispose() {
@@ -567,9 +637,14 @@ class BotonSeda extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (icono != null) ...[Icon(icono, color: tinta, size: 20), const SizedBox(width: 8)],
-                      Text(
-                        texto,
-                        style: TextStyle(color: tinta, fontWeight: FontWeight.w600, fontSize: 15.5),
+                      // Flexible: en un móvil estrecho, un texto largo se corta en vez de desbordar.
+                      Flexible(
+                        child: Text(
+                          texto,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: tinta, fontWeight: FontWeight.w600, fontSize: 15.5),
+                        ),
                       ),
                     ],
                   ),

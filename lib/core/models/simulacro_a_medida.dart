@@ -18,7 +18,11 @@ class PlanAMedida {
   final List<({String subjectName, int count})> composition;
   final CoberturaAMedida coverage;
 
-  const PlanAMedida({required this.questions, required this.composition, required this.coverage});
+  /// La tanda que el servidor dejó preparada (`/smart`). Se le devuelve a `/start` para jugar EXACTAMENTE
+  /// estas preguntas.
+  final String? sessionId;
+
+  const PlanAMedida({required this.questions, required this.composition, required this.coverage, this.sessionId});
 
   factory PlanAMedida.fromJson(Map<String, dynamic> j) {
     final qs = j['questions'] is List
@@ -38,7 +42,12 @@ class PlanAMedida {
       'mixed' => CoberturaAMedida.mixed,
       _ => CoberturaAMedida.insufficient,
     };
-    return PlanAMedida(questions: qs, composition: comp, coverage: cov);
+    return PlanAMedida(
+      questions: qs,
+      composition: comp,
+      coverage: cov,
+      sessionId: j['sessionId'] is String ? j['sessionId'] as String : null,
+    );
   }
 
   /// Como la web: sin señal suficiente, o sin preguntas, no se ofrece empezar.

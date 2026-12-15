@@ -28,6 +28,14 @@ class AppWarmup {
   final AuthProvider _auth;
   final DailyProvider _daily;
 
+  /// La sesión que se está precargando. Al estar lista, su perfil ya ha llegado (o ha fallado):
+  /// la carga de la D lo usa para saludar por el nombre.
+  AuthProvider get auth => _auth;
+
+  /// El sobre de hoy. Al estar lista, ya se sabe si está por abrir o hecho (la carga de la D lo
+  /// menciona en su saludo).
+  DailyProvider get daily => _daily;
+
   /// Suelo de tiempo en pantalla: sin él, con buena red la carga sería un
   /// parpadeo y no daría tiempo ni a leer una frase.
   final Duration minimumDuration;

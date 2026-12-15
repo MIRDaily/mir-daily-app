@@ -5,10 +5,14 @@
    eje). Pensado mobile-first y fácil de portar a app.
 ═══════════════════════════════════════════════════════════════════════════ */
 import { MODULES } from './curriculum.js';
-import { EcgTracer, beatPathSVG, phaseAt } from './ecgmini.js';
-import { HeartConduction } from './heart.js';
+import { EcgTracer, beatPathSVG, phaseAt, beatVoltage, NOMBRE_ONDA } from './ecgmini.js';
+import { CorazonLienzo as CorazonVivo, contraccionSinusal, INICIO_SISTOLE } from './corazon.js';
+import { RITMOS, ciclo, tiraRitmoSVG } from './ritmos.js';
 import { TREES, WALLS } from './algorithms.js';
 import { stripSVG } from './strips.js';
+import { crearMapa } from './mapa.js';
+import { visualT2, animarT2, figuraT2, RENDERERS_T2 } from './tramo2.js';
+import { visualT3, animarT3, figuraT3, CorazonCoronario } from './tramo3.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
@@ -28,63 +32,74 @@ function moduleProgress(m) {
 }
 
 /* ─── Navegación entre pantallas ───────────────────────────────────────── */
-function show(node) {
+/* [alMostrar] corre ya con la pantalla en el documento (el mapa necesita medir y hacer scroll);
+   [alQuitar], cuando otra pantalla la sustituya (el mapa para su animación Lottie). */
+let alQuitarActual = null;
+function show(node, alMostrar, alQuitar) {
   app.classList.add('screen-out');
   setTimeout(() => {
+    if (alQuitarActual) { try { alQuitarActual(); } catch {} }
+    alQuitarActual = alQuitar || null;
     app.innerHTML = '';
     app.appendChild(node);
+    // En el mapa el que hace scroll es #app (cabecera fija y cámara que sigue a Latido).
+    app.classList.toggle('con-mapa', node.classList.contains('mapa'));
+    // En la lección la pantalla es fija: cabecera y pie quietos, solo se desplaza el paso.
+    app.classList.toggle('con-leccion', node.classList.contains('lesson'));
     app.classList.remove('screen-out');
     app.scrollTop = 0;
+    if (alMostrar) alMostrar();
   }, 120);
 }
 
 /* ════════════════════════════════════════════════════════════════════════
    PANTALLA: MAPA DE LA RUTA
 ═══════════════════════════════════════════════════════════════════════════ */
-function renderHome() {
-  const wrap = el('div', 'home');
-  const doneCount = MODULES.filter(m => state[m.id]?.done).length;
-  wrap.innerHTML = `
-    ${window.MirdailyElectros ? '<button class="icon-btn home-back" id="h-back" aria-label="Volver"><span class="material-symbols-outlined">arrow_back</span></button>' : ''}
-    <header class="home-head">
-      <div class="brand"><span class="material-symbols-outlined">cardiology</span></div>
-      <h1>Academia ECG</h1>
-      <p>Aprende a leer un electro paso a paso: de la chispa eléctrica del corazón al diagnóstico.</p>
-      <div class="home-progress">
-        <div class="hp-bar"><div class="hp-fill" style="width:${(doneCount / MODULES.length) * 100}%"></div></div>
-        <span>${doneCount}/${MODULES.length} módulos</span>
-      </div>
-    </header>
-    <div class="path" id="path"></div>`;
-  const path = wrap.querySelector('#path');
-  wrap.querySelector('#h-back')?.addEventListener('click', () => {
-    try { window.MirdailyElectros.postMessage('close'); } catch {}
-  });
+let anchoMapa = 0;
 
-  MODULES.forEach((m, i) => {
-    const unlocked = isUnlocked(i);
-    const done = state[m.id]?.done;
-    const prog = moduleProgress(m);
-    const node = el('button', 'mod' + (unlocked ? '' : ' locked') + (done ? ' done' : ''));
-    node.style.setProperty('--mc', m.color);
-    node.innerHTML = `
-      <div class="mod-ring">
-        <svg viewBox="0 0 44 44"><circle class="ring-bg" cx="22" cy="22" r="19"/><circle class="ring-fg" cx="22" cy="22" r="19"
-          stroke-dasharray="119.4" stroke-dashoffset="${119.4 * (1 - prog)}" transform="rotate(-90 22 22)"/></svg>
-        <span class="material-symbols-outlined mod-ic">${unlocked ? m.icon : 'lock'}</span>
-        ${done ? '<span class="material-symbols-outlined mod-check">check</span>' : ''}
-      </div>
-      <div class="mod-txt">
-        <span class="mod-n">Módulo ${i + 1}</span>
-        <span class="mod-title">${m.title}</span>
-        <span class="mod-sub">${m.subtitle}</span>
-      </div>
-      <span class="material-symbols-outlined mod-go">${unlocked ? 'arrow_forward' : ''}</span>`;
-    if (unlocked) node.addEventListener('click', () => openModule(i, state[m.id]?.done ? 0 : (state[m.id]?.step || 0)));
-    path.appendChild(node);
-  });
+/** Corre [fn] ya si la página se ve; si no, en cuanto se vea. */
+function cuandoSeVea(fn) {
+  if (document.visibilityState === 'visible') { fn(); return; }
+  const f = () => {
+    if (document.visibilityState !== 'visible') return;
+    document.removeEventListener('visibilitychange', f);
+    fn();
+  };
+  document.addEventListener('visibilitychange', f);
+}
 
-  show(wrap);
+/* La app carga la Academia antes de enseñarla (precarga al entrar en Electros) y la guarda al
+   salir. El mapa se monta en cuanto carga, aunque no se vea, para que entre ya pintado con la
+   transición; lo que se cuenta (puntos que se encienden, Latido que salta) espera a verse. */
+/* [origen]: 'entrada' al llegar a la Academia (barrido hasta Latido); 'leccion' al volver de una
+   lección o al rehacer el mapa (directamente lo nuevo, sin barrido). */
+let mapaActual = null;
+function renderHome(origen = 'entrada') {
+  const entrando = origen === 'entrada';
+  // Sin pantalla (precarga) el ancho puede ser 0: se toma el de la pantalla del móvil.
+  anchoMapa = app.clientWidth || window.innerWidth || screen.width || 360;
+  const oculto = document.visibilityState !== 'visible';
+  const enApp = !!window.MirdailyElectros;
+  const mapa = crearMapa({
+    modulos: MODULES,
+    // Pasos hechos: los anteriores al que se está viendo; todos si el módulo está terminado.
+    hechos: (i) => {
+      const st = state[MODULES[i].id];
+      if (!st) return 0;
+      return st.done ? MODULES[i].steps.length : (st.step || 0);
+    },
+    abrir: (i) => openModule(i, state[MODULES[i].id]?.done ? 0 : (state[MODULES[i].id]?.step || 0)),
+    cerrar: enApp ? () => { try { window.MirdailyElectros.postMessage('close'); } catch {} } : null,
+    abrirSimulador: enApp ? () => { try { window.MirdailyElectros.postMessage('open-simulador'); } catch {} } : null,
+    ancho: anchoMapa,
+    scroller: app,
+  });
+  mapaActual = mapa;
+  show(mapa.nodo, () => {
+    mapa.preparar();
+    if (!oculto) avisarPintado();
+    cuandoSeVea(() => mapa.arrancar({ entrando }));
+  }, () => { if (mapaActual === mapa) mapaActual = null; mapa.destruir(); });
 }
 
 /* ════════════════════════════════════════════════════════════════════════
@@ -105,10 +120,16 @@ function openModule(mIdx, sIdx = 0) {
     <div class="stage" id="stage"></div>
     <footer class="lesson-foot">
       <div class="hud-slot" id="l-hud"></div>
-      <button class="btn-primary" id="l-continue" disabled>Continuar</button>
+      <div class="foot-row">
+        <button class="btn-sec" id="l-prev" disabled aria-label="Paso anterior"><span class="material-symbols-outlined">arrow_back</span>Anterior</button>
+        <button class="btn-primary" id="l-continue" disabled>Continuar</button>
+      </div>
     </footer>`;
-  shell.querySelector('#l-back').addEventListener('click', () => { destroyRenderer(); renderHome(); });
+  shell.querySelector('#l-back').addEventListener('click', () => { destroyRenderer(); renderHome('leccion'); });
   shell.querySelector('#l-continue').addEventListener('click', nextStep);
+  shell.querySelector('#l-prev').addEventListener('click', prevStep);
+  // Pasos ya superados: al volver a ellos, «Continuar» no exige repetir el ejercicio.
+  cur.alcanzado = modState(m.id).done ? m.steps.length : sIdx;
   show(shell);
   setTimeout(() => renderStep(0), 180);
 }
@@ -138,6 +159,7 @@ function renderStep(dir = 1) {
                     <h2 class="step-title">${step.title}</h2>
                     <div class="step-body" id="step-body"></div>`;
   stage.innerHTML = '';
+  stage.scrollTop = 0;
   stage.appendChild(card);
   requestAnimationFrame(() => card.classList.add('shown'));
 
@@ -150,6 +172,9 @@ function renderStep(dir = 1) {
   const ctx = { body, unlock, color: m.color, step };
   const R = RENDERERS[step.type] || RENDERERS.info;
   cur.renderer = R(ctx) || {};
+  if (cur.sIdx < (cur.alcanzado || 0)) btn.disabled = false;
+  const prev = $('#l-prev');
+  if (prev) prev.disabled = cur.sIdx === 0;
 
   // guarda avance
   const st = modState(m.id); st.step = Math.max(st.step || 0, cur.sIdx); save();
@@ -157,8 +182,17 @@ function renderStep(dir = 1) {
 
 function nextStep() {
   const m = MODULES[cur.mIdx];
+  cur.alcanzado = Math.max(cur.alcanzado || 0, cur.sIdx + 1);
   if (cur.sIdx < m.steps.length - 1) { cur.sIdx++; renderStep(1); }
   else finishModule();
+}
+
+/* Vuelve al paso anterior por si algo quedó a medias; el que se deja sigue desbloqueado. */
+function prevStep() {
+  if (cur.sIdx === 0) return;
+  cur.alcanzado = Math.max(cur.alcanzado || 0, cur.sIdx);
+  cur.sIdx--;
+  renderStep(-1);
 }
 
 function finishModule() {
@@ -179,7 +213,7 @@ function finishModule() {
   show(done);
   const nx = done.querySelector('#d-next');
   if (nx) nx.addEventListener('click', () => openModule(cur.mIdx + 1, 0));
-  done.querySelector('#d-home').addEventListener('click', renderHome);
+  done.querySelector('#d-home').addEventListener('click', () => renderHome('leccion'));
 }
 
 /* ════════════════════════════════════════════════════════════════════════
@@ -191,6 +225,70 @@ class AnimLoop {
   constructor(cb) { this.cb = cb; this.running = false; this._raf = null; this._t0 = 0; }
   start() { if (this.running) return; this.running = true; this._t0 = performance.now(); const loop = (ts) => { if (!this.running) return; this.cb((ts - this._t0) / 1000); this._raf = requestAnimationFrame(loop); }; this._raf = requestAnimationFrame(loop); }
   stop() { this.running = false; if (this._raf) cancelAnimationFrame(this._raf); }
+}
+
+/* Doble trazado del primer paso: arriba el ECG (eléctrico), abajo la contracción (mecánico),
+   a la par, para que se vea que la contracción llega DESPUÉS de cada onda. */
+const contraccion = contraccionSinusal;
+function trazoDoble(canvas) {
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0;
+  const X = (f) => 14 + (W - 24) * f;
+  const yE = (v) => H * 0.36 - v * H * 0.24;
+  const yM = (k) => H * 0.93 - k * H * 0.3;
+  const linea = (fn, y, f0, f1, color, ancho, alfa = 1) => {
+    ctx.beginPath();
+    const n = Math.max(2, Math.round(260 * (f1 - f0)));
+    for (let i = 0; i <= n; i++) {
+      const f = f0 + (f1 - f0) * (i / n);
+      i ? ctx.lineTo(X(f), y(fn(f))) : ctx.moveTo(X(f), y(fn(f)));
+    }
+    ctx.globalAlpha = alfa; ctx.strokeStyle = color; ctx.lineWidth = ancho; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.stroke(); ctx.globalAlpha = 1;
+  };
+  const marca = (f, color, texto, fila) => {
+    ctx.save(); ctx.setLineDash([3, 3]); ctx.strokeStyle = color; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(X(f), 6); ctx.lineTo(X(f), H - 4); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = color; ctx.font = '600 9.5px Lexend, sans-serif';
+    ctx.fillText(texto, X(f) + 4, fila);
+  };
+  return {
+    ajustar() {
+      const r = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.round(r.width * dpr));
+      canvas.height = Math.max(1, Math.round(r.height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      W = r.width; H = r.height;
+    },
+    pintar(f) {
+      if (!W) return;
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#A8A4A0'; ctx.font = '600 9px Lexend, sans-serif';
+      ctx.fillText('ECG', 2, 12); ctx.fillText('CONTRACCIÓN', 2, H * 0.6);
+      ctx.strokeStyle = '#EFE6E1'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(0, H * 0.53); ctx.lineTo(W, H * 0.53); ctx.stroke();
+      // Fantasma del latido entero y, encima, lo ya recorrido.
+      linea(beatVoltage, yE, 0, 1, '#241c1a', 1.6, 0.1);
+      linea(contraccion, yM, 0, 1, '#B87A6F', 1.6, 0.12);
+      linea(beatVoltage, yE, 0, f, '#241c1a', 2.2);
+      linea(contraccion, yM, 0, f, '#B87A6F', 2.6);
+      if (f > 0.235) marca(0.235, '#6F9CCB', 'QRS', 12);
+      const s = INICIO_SISTOLE;
+      if (f > s) {
+        marca(s, '#B87A6F', 'se contrae', H * 0.97);
+        const y = H * 0.56;
+        ctx.strokeStyle = '#9A8F8A'; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(X(0.235) + 1, y); ctx.lineTo(X(s) - 1, y);
+        ctx.lineTo(X(s) - 4, y - 2.5); ctx.moveTo(X(s) - 1, y); ctx.lineTo(X(s) - 4, y + 2.5); ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(184,122,111,.45)'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(X(f), 0); ctx.lineTo(X(f), H); ctx.stroke();
+      ctx.fillStyle = '#B87A6F';
+      ctx.beginPath(); ctx.arc(X(f), yE(beatVoltage(f)), 3.2, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(X(f), yM(contraccion(f)), 3.2, 0, 7); ctx.fill();
+    },
+  };
 }
 
 /* Genera un latido SVG con zonas tocables (para hotspot de ondas). */
@@ -251,11 +349,10 @@ function bullseyeSVG() {
     paths += `<path class="wall" data-wall="${s.id}" d="${sectorPath(cx, cy, r, s.a0, s.a1)}"/>`;
     const mid = (s.a0 + s.a1) / 2, lp = polar(cx, cy, r * 0.6, mid);
     labels += `<text class="wall-lab" x="${lp.x.toFixed(1)}" y="${(lp.y - 2).toFixed(1)}">${s.lab}</text>
-               <text class="wall-sub" x="${lp.x.toFixed(1)}" y="${(lp.y + 11).toFixed(1)}">${s.sub}</text>`;
+`;
   }
   return `<svg viewBox="0 0 220 224" class="scene-svg bullseye" xmlns="http://www.w3.org/2000/svg">
     <path class="rv-crescent" d="M28 112 A82 82 0 0 1 192 112" fill="none"/>
-    <text class="rv-lab" x="110" y="18">VD: V3R-V4R · Posterior: espejo en V1-V2</text>
     ${paths}<circle cx="${cx}" cy="${cy}" r="26" class="wall-core"/><text class="wall-core-lab" x="${cx}" y="${cy + 4}">VI</text>${labels}
   </svg>`;
 }
@@ -317,15 +414,31 @@ const RENDERERS = {
       <p class="lead">${step.body}</p>
       ${step.points ? `<ul class="pts">${step.points.map(p => `<li><span class="material-symbols-outlined">check</span>${p}</li>`).join('')}</ul>` : ''}`;
     unlock();
-    // Corazón animado decorativo en el primer paso
     let loop = null;
-    const hm = body.querySelector('#hm');
-    if (hm) {
-      const heart = new HeartConduction(hm);
-      loop = new AnimLoop((t) => heart.update((t / 3.6) % 1));
+    let rz = null;
+    const lv = body.querySelector('#lv-cz');
+    if (lv) {
+      // Primero la electricidad, luego la contracción: corazón que late + ECG y contracción a la par.
+      const heart = new CorazonVivo(lv, { latido: true, rotulos: false });
+      const trazos = trazoDoble(body.querySelector('#lv-c'));
+      const chipE = body.querySelector('#lv-e');
+      const chipM = body.querySelector('#lv-m');
+      const CICLO = 3.4;
+      setTimeout(() => trazos.ajustar(), 60);
+      loop = new AnimLoop((t) => {
+        const f = (t / CICLO) % 1;
+        heart.update(f);
+        trazos.pintar(f);
+        const elec = (f >= 0.04 && f < 0.135 ? 'aurículas' : f >= 0.235 && f < 0.31 ? 'ventrículos' : '');
+        chipE.classList.toggle('on', !!elec);
+        chipM.classList.toggle('on', !!heart.mecanico);
+      });
       loop.start();
+      rz = () => trazos.ajustar();
+      window.addEventListener('resize', rz);
     }
-    return { destroy() { if (loop) loop.stop(); } };
+    const pararT2 = animarT2(step.visual, body) || animarT3(step.visual, body);
+    return { destroy() { if (loop) loop.stop(); if (rz) window.removeEventListener('resize', rz); if (pararT2) pararT2(); } };
   },
 
   /* ── Animación de conducción sincronizada ───────────────────────────── */
@@ -333,9 +446,12 @@ const RENDERERS = {
     const { body, step, unlock } = ctx;
     body.innerHTML = `
       <p class="lead">${step.body}</p>
-      <div class="cond-stage">
+      <div class="cond-stage cz-stage">
         <div class="heart-holder" id="heart-holder"></div>
-        <div class="phase-tag" id="phase-tag"></div>
+        <div class="phase-tag" id="phase-tag">
+          <div class="pt-fila"><b id="pt-t"></b><span class="pt-vel" id="pt-v"><span class="material-symbols-outlined">speed</span><i></i></span></div>
+          <div class="pt-txt" id="pt-x"></div>
+        </div>
       </div>
       <div class="ecg-holder">
         <canvas id="c-grid"></canvas><canvas id="c-trace"></canvas>
@@ -344,7 +460,8 @@ const RENDERERS = {
         <button class="round-btn" id="c-play"><span class="material-symbols-outlined">pause</span></button>
         <input type="range" id="c-scrub" min="0" max="1000" value="0" />
       </div>`;
-    const heart = new HeartConduction(body.querySelector('#heart-holder'));
+    const heart = new CorazonVivo(body.querySelector('#heart-holder'), { rotulos: step.focus !== 'wave', latido: true });
+    const ptT = body.querySelector('#pt-t'), ptX = body.querySelector('#pt-x'), ptV = body.querySelector('#pt-v');
     const tracer = new EcgTracer(body.querySelector('#c-grid'), body.querySelector('#c-trace'));
     const tag = body.querySelector('#phase-tag');
     const scrub = body.querySelector('#c-scrub');
@@ -356,14 +473,22 @@ const RENDERERS = {
     let playing = true, base = 0, lastPhase = null;
 
     const draw = (f) => {
-      const ph = heart.update(f);
+      heart.update(f);
+      const ph = phaseAt(f);
       tracer.render(((f % 1) + 1) % 1);
       // Actualiza el texto SOLO al cambiar de fase (reescribir innerHTML cada
       // frame provoca reflujo y da sensación de lag en el WebView móvil).
       if (ph.id !== lastPhase) {
         lastPhase = ph.id;
-        const waveTxt = ph.wave === '—' ? '' : `<b style="color:${ph.color}">Onda ${ph.wave}</b> · `;
-        tag.innerHTML = focusWave ? `${waveTxt}${ph.text}` : `<b style="color:${ph.color}">${ph.title}</b> · ${ph.text}`;
+        // Rótulo de alto fijo: nombre (y velocidad) arriba y una sola línea debajo; no mueve nada.
+        ptT.textContent = focusWave ? NOMBRE_ONDA[ph.id] : ph.title;
+        ptT.style.color = ph.color;
+        ptX.textContent = focusWave ? (ph.id === 'his' ? 'His y Purkinje: invisibles en el ECG.' : ph.text) : ph.text;
+        const vel = !focusWave && ph.vel;
+        ptV.classList.toggle('on', !!vel);
+        ptV.classList.toggle('lento', !!ph.lento);
+        ptV.classList.toggle('rapido', !!ph.rapido);
+        ptV.querySelector('i').textContent = vel || '';
       }
       scrub.value = Math.round((((f % 1) + 1) % 1) * 1000);
     };
@@ -384,14 +509,197 @@ const RENDERERS = {
     return { destroy() { loop.stop(); window.removeEventListener('resize', tracer._rz); } };
   },
 
+  /* ── Apaga el marcapasos: jerarquía de marcapasos y ritmos de escape ── */
+  marcapasos(ctx) {
+    const { body, step, unlock } = ctx;
+    const fila = (r, extra) => `<div class="mp-fila" data-r="${r}"><span class="mp-punto"></span>
+        <div class="mp-txt"><b>${RITMOS[r].marcapasos}</b><small>${RITMOS[r].rango} lpm</small></div>${extra}</div>`;
+    body.innerHTML = `<p class="lead">${step.body}</p>
+      <div class="cond-stage mp-stage">
+        <div class="mp-corazon" id="mp-cz"></div>
+        <div class="mp-lectura">
+          <div class="mp-lpm"><b id="mp-lpm">75</b><span>lpm</span></div>
+          <div class="mp-ritmo" id="mp-ritmo">Ritmo sinusal</div>
+          <div class="mp-rasgo" id="mp-p">Onda P <b>sí</b></div>
+          <div class="mp-rasgo" id="mp-qrs">QRS <b>estrecho</b></div>
+        </div>
+      </div>
+      <div class="ecg-holder mp-monitor"><canvas id="mp-c"></canvas><span class="mp-deriv">II</span></div>
+      <div class="mp-estado" id="mp-estado"><span class="material-symbols-outlined" id="mp-ico">touch_app</span>
+        <p id="mp-msg">Apaga el nodo sinusal y mira el monitor.</p>
+        <button class="mp-reset" id="mp-reset" disabled aria-label="Volver a encenderlo todo"><span class="material-symbols-outlined">restart_alt</span></button></div>
+      <div class="mp-escalera">
+        ${fila('sinusal', '<button class="mp-btn" data-apaga="sinusal"><span class="material-symbols-outlined">power_settings_new</span>Apagar</button>')}
+        ${fila('union', '<button class="mp-btn" data-apaga="union" disabled><span class="material-symbols-outlined">power_settings_new</span>Apagar</button>')}
+        ${fila('ventricular', '<span class="mp-ultimo">último recurso</span>')}
+      </div>`;
+
+    const heart = new CorazonVivo(body.querySelector('#mp-cz'), { latido: true, rotulos: false });
+    const canvas = body.querySelector('#mp-c');
+    const c2 = canvas.getContext('2d');
+    const $b = (s) => body.querySelector(s);
+    let W = 0, H = 0, pxs = 0, mm = 0, muestras = null;
+    const SEG = 4;            // segundos en pantalla (25 mm/s)
+    const ajustar = () => {
+      const r = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.round(r.width * dpr));
+      canvas.height = Math.max(1, Math.round(r.height * dpr));
+      c2.setTransform(dpr, 0, 0, dpr, 0, 0);
+      W = r.width; H = r.height; pxs = W / SEG; mm = pxs / 25;
+      muestras = new Float32Array(Math.ceil(W) + 2);
+      // La pantalla arranca llena con la historia sinusal, como un monitor ya encendido.
+      for (let p = 0; p < muestras.length; p++) muestras[p] = vEn(reloj - ((xCursor(reloj) - p + W) % W) / pxs);
+      ultimoX = xCursor(reloj);
+    };
+
+    const apagado = { sinusal: false, union: false };
+    const activo = () => (!apagado.sinusal ? 'sinusal' : !apagado.union ? 'union' : 'ventricular');
+    let reloj = SEG;
+    const latidos = [];
+    for (let t = 0.3; t < SEG; t += ciclo('sinusal')) latidos.push({ t, r: 'sinusal' });
+    let proximo = latidos[latidos.length - 1].t + ciclo('sinusal');
+    let ultimoX = 0;
+    const visto = { union: false, ventricular: false };
+    let estadoActual = '';
+    const estado = (clave, texto, icono, tono) => {
+      if (estadoActual === clave) return;
+      estadoActual = clave;
+      $b('#mp-msg').textContent = texto;
+      $b('#mp-ico').textContent = icono;
+      $b('#mp-estado').className = 'mp-estado ' + tono;
+    };
+    const xCursor = (t) => ((t * pxs) % W + W) % W;
+    const vEn = (T) => {
+      for (let i = latidos.length - 1; i >= 0; i--) if (latidos[i].t <= T) return RITMOS[latidos[i].r].v(T - latidos[i].t);
+      return 0;
+    };
+
+    const pintaLectura = (r, lpm) => {
+      const R = RITMOS[r];
+      const n = $b('#mp-lpm');
+      n.textContent = lpm;
+      n.classList.remove('late'); void n.offsetWidth; n.classList.add('late');
+      $b('#mp-ritmo').textContent = R.nombre;
+      $b('#mp-p').innerHTML = `Onda P <b class="${R.ondaP ? '' : 'no'}">${R.ondaP ? 'sí' : 'no'}</b>`;
+      $b('#mp-qrs').innerHTML = `QRS <b class="${R.qrs === 'ancho' ? 'no' : ''}">${R.qrs}</b>`;
+      body.querySelectorAll('.mp-fila').forEach((f) => f.classList.toggle('manda', f.dataset.r === r));
+      const punto = body.querySelector(`.mp-fila[data-r="${r}"] .mp-punto`);
+      punto.classList.remove('late'); void punto.offsetWidth; punto.classList.add('late');
+    };
+
+    const nuevoLatido = (b, prev) => {
+      pintaLectura(b.r, Math.round(60 / (b.t - prev.t)));
+      if (b.r === 'union') estado('union', 'Manda la unión AV: 45 lpm, sin P y QRS estrecho. Apaga ahora la unión.', 'check_circle', 'ok');
+      if (b.r === 'ventricular') {
+        estado('ventricular', 'Escape ventricular: 30 lpm, QRS ancho y T invertida. El último recurso.', 'check_circle', 'ok');
+        if (!visto.ventricular) { visto.ventricular = true; unlock(); }
+      }
+      if (b.r === 'sinusal' && estadoActual !== '') estado('sinusal', 'Todo encendido: vuelve a mandar el nodo sinusal.', 'favorite', '');
+    };
+
+    const apagar = (r) => {
+      apagado[r] = true;
+      const ult = latidos[latidos.length - 1];
+      proximo = Math.max(ult.t + ciclo(activo()), reloj + 0.2);
+      heart.apagados({ sa: apagado.sinusal, av: apagado.union });
+      body.querySelectorAll('[data-apaga]').forEach((btn) => {
+        const k = btn.dataset.apaga;
+        btn.disabled = apagado[k] || (k === 'union' && !apagado.sinusal);
+        btn.classList.toggle('off', apagado[k]);
+        btn.lastChild.textContent = apagado[k] ? 'Apagado' : 'Apagar';
+      });
+      body.querySelector(`.mp-fila[data-r="${r}"]`).classList.add('apagada');
+      $b('#mp-reset').disabled = false;
+    };
+    body.querySelectorAll('[data-apaga]').forEach((btn) => btn.addEventListener('click', () => apagar(btn.dataset.apaga)));
+    $b('#mp-reset').addEventListener('click', () => {
+      apagado.sinusal = false; apagado.union = false;
+      const ult = latidos[latidos.length - 1];
+      proximo = Math.max(ult.t + 0.5, reloj + 0.2);
+      heart.apagados({});
+      $b('#mp-reset').disabled = true;
+      body.querySelectorAll('.mp-fila').forEach((f) => f.classList.remove('apagada'));
+      body.querySelectorAll('[data-apaga]').forEach((btn) => {
+        btn.disabled = btn.dataset.apaga === 'union';
+        btn.classList.remove('off');
+        btn.lastChild.textContent = 'Apagar';
+      });
+    });
+
+    const pintarMonitor = () => {
+      c2.clearRect(0, 0, W, H);
+      c2.fillStyle = '#FFF7F4'; c2.fillRect(0, 0, W, H);
+      c2.lineWidth = 1; c2.strokeStyle = 'rgba(212,151,140,0.16)'; c2.beginPath();
+      for (let x = 0; x <= W; x += mm) { c2.moveTo(x, 0); c2.lineTo(x, H); }
+      for (let y = H; y >= 0; y -= mm) { c2.moveTo(0, y); c2.lineTo(W, y); }
+      c2.stroke();
+      c2.strokeStyle = 'rgba(212,151,140,0.42)'; c2.beginPath();
+      for (let x = 0; x <= W; x += mm * 5) { c2.moveTo(x, 0); c2.lineTo(x, H); }
+      for (let y = H; y >= 0; y -= mm * 5) { c2.moveTo(0, y); c2.lineTo(W, y); }
+      c2.stroke();
+      const cx = xCursor(reloj);
+      const base = H * 0.62;
+      const esc = mm * 10;
+      c2.strokeStyle = '#241c1a'; c2.lineWidth = 2; c2.lineJoin = 'round';
+      c2.beginPath();
+      let dentro = false;
+      for (let p = 0; p < muestras.length; p++) {
+        const hueco = (p - cx + W) % W;
+        if (hueco > 0 && hueco < 14) { dentro = false; continue; }
+        const y = base - muestras[p] * esc;
+        dentro ? c2.lineTo(p, y) : c2.moveTo(p, y);
+        dentro = true;
+      }
+      c2.stroke();
+      c2.fillStyle = '#B87A6F';
+      c2.beginPath(); c2.arc(cx, base - vEn(reloj) * esc, 3.4, 0, 7); c2.fill();
+    };
+
+    const tick = (t) => {
+      reloj = SEG + t;
+      while (reloj >= proximo) {
+        const prev = latidos[latidos.length - 1];
+        const b = { t: proximo, r: activo() };
+        latidos.push(b);
+        if (latidos.length > 12) latidos.shift();
+        nuevoLatido(b, prev);
+        proximo += ciclo(b.r);
+      }
+      const ult = latidos[latidos.length - 1];
+      const dt = reloj - ult.t;
+      heart.update(Math.min(dt / ciclo(ult.r), 0.999), ult.r);
+      if (dt > ciclo(ult.r) * 1.08) estado('pausa' + ult.r, 'Pausa… ¿quién toma el mando?', 'hourglass_top', 'pausa');
+      if (!W) return;
+      const cx = xCursor(reloj);
+      let p = Math.floor(ultimoX) + 1;
+      const fin = cx < ultimoX ? Math.floor(cx) + Math.ceil(W) : Math.floor(cx);
+      for (; p <= fin; p++) {
+        const q = p % Math.ceil(W);
+        muestras[q] = vEn(reloj - ((cx - q + W) % W) / pxs);
+      }
+      ultimoX = cx;
+      pintarMonitor();
+    };
+    setTimeout(ajustar, 60);
+    const loop = new AnimLoop(tick);
+    loop.start();
+    window.addEventListener('resize', ajustar);
+    return { destroy() { loop.stop(); window.removeEventListener('resize', ajustar); } };
+  },
+
   /* ── Hotspot: tocar la zona correcta ────────────────────────────────── */
   hotspot(ctx) {
     const { body, step, unlock } = ctx;
-    const scene = step.scene === 'heart' ? heartSceneSVG() : wavesSceneSVG(true);
+    const vivo = step.scene === 'corazon';
+    const scene = vivo ? '' : step.scene === 'heart' ? heartSceneSVG() : wavesSceneSVG(true);
     body.innerHTML = `<p class="prompt">${step.prompt}</p>
-      <div class="scene-holder">${scene}</div>
+      <div class="scene-holder${vivo ? ' cz-holder' : ''}">${scene}</div>
       <p class="hint" id="hint">Pista: ${step.hint}</p>`;
     let solved = false;
+    let premio = null;
+    let heart = null;
+    if (vivo) heart = new CorazonVivo(body.querySelector('.scene-holder'), { tocable: true, rotulos: false, latido: true });
     body.querySelectorAll('[data-hit]').forEach(hit => {
       hit.addEventListener('click', () => {
         if (solved) return;
@@ -401,6 +709,13 @@ const RENDERERS = {
           body.querySelector('#hint').style.display = 'none';
           feedback(body, true, step.ok);
           unlock();
+          if (heart) {
+            // Premio: de ahí sale el latido. El corazón empieza a latir desde ese punto.
+            heart.rotular(step.target);
+            setTimeout(() => hit.classList.remove('correct'), 900);
+            premio = new AnimLoop((t) => heart.update((t / 2.4) % 1));
+            premio.start();
+          }
         } else {
           hit.classList.add('wrong');
           setTimeout(() => hit.classList.remove('wrong'), 500);
@@ -408,13 +723,15 @@ const RENDERERS = {
         }
       });
     });
-    return {};
+    return { destroy() { if (premio) premio.stop(); } };
   },
 
   /* ── Choice: opción múltiple ────────────────────────────────────────── */
   choice(ctx) {
     const { body, step, unlock } = ctx;
-    body.innerHTML = `<p class="prompt">${step.prompt}</p><div class="opts" id="opts"></div>`;
+    body.innerHTML = `<p class="prompt">${step.prompt}</p>
+      ${step.tira && RITMOS[step.tira] ? `<div class="info-visual tira-holder"><span class="tira-deriv">II</span>${tiraRitmoSVG(step.tira)}</div>` : (figuraT2(step) || figuraT3(step))}
+      <div class="opts" id="opts"></div>`;
     const opts = body.querySelector('#opts');
     let solved = false;
     step.options.forEach(o => {
@@ -489,16 +806,16 @@ const RENDERERS = {
         <line class="cal-line move" x1="${rightX}" y1="8" x2="${rightX}" y2="${H - 8}"/>
         <rect class="cal-span" x="${x0 - qw / 2}" y="${base - 82}" width="${Math.max(0, rightX - (x0 - qw / 2))}" height="6"/>
       </svg>`;
-      valEl.textContent = `${(msVal / 1000).toFixed(2)} s  (${msVal} ms)`;
+      valEl.textContent = `${(msVal / 1000).toFixed(2).replace('.', ',')} s · ${msVal} ms`;
       const okMeasure = Math.abs(msVal - step.trueMs) <= step.tolMs;
       if (okMeasure && !solved) {
         solved = true;
-        tagEl.textContent = msVal < step.normalMax ? 'QRS normal (< 0,12 s) ✓' : 'QRS ancho';
+        tagEl.textContent = msVal < step.normalMax ? 'Estrecho (< 0,12 s)' : 'Ancho';
         tagEl.className = 'ms-tag ok';
-        feedback(body, true, `Bien medido: el QRS mide ≈ ${step.trueMs} ms. Al ser < 0,12 s es un QRS estrecho (normal).`);
+        feedback(body, true, `Bien medido: ≈ ${step.trueMs} ms. Por debajo de 0,12 s, el QRS es estrecho.`);
         unlock();
       } else if (!solved) {
-        tagEl.textContent = 'Ajusta el compás al final del QRS';
+        tagEl.textContent = 'Ajusta al final';
         tagEl.className = 'ms-tag';
       }
     }
@@ -536,9 +853,9 @@ const RENDERERS = {
       </svg>`;
       bpmEl.innerHTML = `300 ÷ ${nBig} = <b>${bpm}</b> lpm`;
       const ok = bpm >= step.targetMin && bpm <= step.targetMax;
-      tagEl.textContent = ok ? 'Frecuencia normal ✓' : (bpm < step.targetMin ? 'Bradicardia' : 'Taquicardia');
+      tagEl.textContent = ok ? 'Normal' : (bpm < step.targetMin ? 'Bradicardia' : 'Taquicardia');
       tagEl.className = 'ms-tag ' + (ok ? 'ok' : '');
-      if (ok && !solved) { solved = true; feedback(body, true, `${bpm} lpm está en el rango normal (60–100). Recuerda la regla: 300, 150, 100, 75, 60, 50 para 1–6 cuadros.`); unlock(); }
+      if (ok && !solved) { solved = true; feedback(body, true, `${bpm} lpm: normal. Para 1 a 6 cuadros: 300, 150, 100, 75, 60, 50.`); unlock(); }
     }
     rr.addEventListener('input', render);
     render();
@@ -600,7 +917,7 @@ const RENDERERS = {
     const { body, step, unlock, color } = ctx;
     const tree = TREES[step.tree];
     body.innerHTML = `<p class="lead">${tree.intro}</p>
-      <p class="tree-help"><span class="material-symbols-outlined">movie</span>Pulsa play y mira cómo se ramifica el algoritmo. Al terminar (o cuando quieras), toca un diagnóstico para iluminar su camino y ver su detalle.</p>
+      <p class="tree-help"><span class="material-symbols-outlined">touch_app</span>Toca un diagnóstico para ver su camino.</p>
       <div class="dtree" id="dtree"></div>
       <div class="tree-detail" id="tree-detail"></div>`;
     // Los controles viven en el HUD del pie (fijos, junto a "Continuar").
@@ -691,10 +1008,15 @@ const RENDERERS = {
   territory(ctx) {
     const { body, step, unlock } = ctx;
     body.innerHTML = `<p class="prompt">${step.prompt}</p>
-      <div class="scene-holder">${bullseyeSVG()}</div>
+      ${figuraT3(step)}
+      <div class="ter-fila"><div class="scene-holder">${bullseyeSVG()}</div><div class="ter-cc" id="ter-cc"></div></div>
       <div class="territory-read" id="tr-read"></div>
       <p class="hint" id="hint">Pista: relaciona el grupo de derivaciones con su pared.</p>`;
     const read = body.querySelector('#tr-read');
+    // El corazón con sus coronarias: sano mientras se piensa; al acertar, trombo e infarto.
+    const cc = new CorazonCoronario(body.querySelector('#ter-cc'));
+    cc.mostrar(null);
+    cc.start();
     let solved = false;
     body.querySelectorAll('[data-wall]').forEach(sec => {
       sec.addEventListener('click', () => {
@@ -705,11 +1027,12 @@ const RENDERERS = {
           read.innerHTML = `<div class="tr-card"><b>Cara ${w.name.toLowerCase()}</b><span><i>Derivaciones:</i> ${w.leads}</span><span><i>Arteria:</i> ${w.artery}</span></div>`;
           feedback(body, true, step.ok || `Cara ${w.name.toLowerCase()}: la irriga habitualmente la ${w.artery}.`);
           body.querySelector('#hint').style.display = 'none';
+          cc.mostrar(step.target, 'infarto');
           unlock();
         } else { sec.classList.add('bad'); setTimeout(() => sec.classList.remove('bad'), 450); body.querySelector('#hint').classList.add('show'); }
       });
     });
-    return {};
+    return { destroy() { cc.stop(); } };
   },
 
   /* ── Ladder: escalera de conducción AV (animada) ────────────────────── */
@@ -753,9 +1076,12 @@ const RENDERERS = {
     return {};
   },
 };
+Object.assign(RENDERERS, RENDERERS_T2);
 
 /* Ilustraciones estáticas para pasos 'info'. */
 function infoVisual(kind) {
+  const t2 = visualT2(kind) || visualT3(kind);
+  if (t2) return t2;
   if (kind === 'wave-labeled') {
     const { d, xOf, base } = beatPathSVG(0, 0, 320, 130, { fStart: 0, fEnd: 0.66 });
     const lbl = (f, t) => `<text class="wv-lbl" x="${xOf(f).toFixed(1)}" y="18">${t}</text>`;
@@ -771,7 +1097,14 @@ function infoVisual(kind) {
       <rect x="0" y="30" width="60" height="60" fill="rgba(212,151,140,0.16)"/>
       <text class="wv-lbl" x="8" y="108">1 grande = 0,20 s</text><text class="wv-lbl" x="200" y="108">y 0,5 mV</text></svg></div>`;
   }
-  if (kind === 'heart-static') return `<div class="info-visual heart-mini" id="hm"></div>`;
+  if (kind === 'corazon-latido') return `<div class="info-visual latido-vis">
+      <div class="lv-corazon" id="lv-cz"></div>
+      <div class="lv-chips">
+        <span class="lv-chip lv-e" id="lv-e"><span class="material-symbols-outlined">bolt</span>Eléctrico</span>
+        <span class="lv-chip lv-m" id="lv-m"><span class="material-symbols-outlined">compress</span>Contracción</span>
+      </div>
+      <div class="lv-trazos"><canvas id="lv-c"></canvas></div>
+    </div>`;
   if (kind === 'leads') return `<div class="info-visual"><div class="leads-badges">
       <span>I</span><span>II</span><span>III</span><span>aVR</span><span>aVL</span><span>aVF</span>
       <span>V1</span><span>V2</span><span>V3</span><span>V4</span><span>V5</span><span>V6</span></div></div>`;
@@ -789,5 +1122,32 @@ window.academiaVolver = () => {
   back.click();
   return true;
 };
+
+
+/* Avisa a la app de que la página ya está pintada en pantalla (dos fotogramas después): la app
+   espera este aviso para empezar la transición de entrada, que si no fundía una vista vacía. Se
+   manda cada vez que la página vuelve a verse (la app la enseña en una vista nueva al entrar). */
+function avisarPintado() {
+  if (!window.MirdailyElectros) return;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    try { window.MirdailyElectros.postMessage('pintado'); } catch {}
+  }));
+}
+let ocultaDesde = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') { ocultaDesde = performance.now(); return; }
+  avisarPintado();
+  // La app enseña otra vez la Academia que guardó al salir: barrido hasta Latido. Un parpadeo
+  // corto (la app recoloca la vista tras la transición) no es salir y volver: no cuenta.
+  const fuera = ocultaDesde ? performance.now() - ocultaDesde : Infinity;
+  if (fuera > 1200 && mapaActual && app.classList.contains('con-mapa')) mapaActual.reaparecer();
+});
+
+/* Si cambia de verdad el ancho con el mapa puesto (giro, o la precarga se midió con otro), se
+   rehace. Con 0 (página sin pantalla) no se toca nada. */
+addEventListener('resize', () => {
+  const w = app.clientWidth;
+  if (w > 0 && app.classList.contains('con-mapa') && Math.abs(w - anchoMapa) > 2) renderHome('leccion');
+});
 
 renderHome();

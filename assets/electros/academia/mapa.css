@@ -1,0 +1,169 @@
+/* ════════════════════════════════════════════════════════════════════
+   MIRElectro Academia — mapa.css
+   El mapa en sendero (mapa.js), en estilo pegatina: borde de tinta
+   #2C3E50 y sombra dura, como el kit sticker de la app.
+═══════════════════════════════════════════════════════════════════════ */
+/* En el móvil #app crece con el contenido y hace scroll la página; con el mapa se fija a la
+   pantalla para que haga scroll él: así la cabecera se queda arriba y la cámara puede seguir a
+   Latido. En escritorio #app ya es un marco con scroll propio. */
+@media(max-width:519px){#app.con-mapa{height:100dvh}}
+/* Sin barra de scroll: el mapa ya sitúa (y la barra de arriba dice cuánto llevas). */
+#app.con-mapa,html,body{scrollbar-width:none}
+#app.con-mapa::-webkit-scrollbar,html::-webkit-scrollbar,body::-webkit-scrollbar{width:0;height:0;display:none}
+
+.mapa{--tinta:#2C3E50;--apagado:#E6DFD9;--bloq:#EFEAE5;--bloq-borde:#CFC7C0;
+  position:relative;padding:0 16px calc(28px + var(--sab));background:var(--bg)}
+
+/* ── Cabecera fija ── */
+/* Fondo liso, sin backdrop-filter: con el mapa siempre animado debajo, el desenfoque se
+   recalculaba en cada fotograma y era lo que más lastraba el scroll en el móvil. */
+.mapa-cab{position:sticky;top:0;z-index:30;margin:0 -16px;padding:calc(12px + var(--sat)) 16px 12px;
+  display:flex;align-items:center;gap:12px;background:var(--bg);box-shadow:0 1px 0 rgba(44,62,80,.08)}
+.boton-tinta{width:40px;height:40px;flex:none;border-radius:12px;background:#fff;border:2px solid var(--tinta);
+  box-shadow:0 3px 0 var(--tinta);display:flex;align-items:center;justify-content:center;color:var(--tinta);
+  transition:transform .12s,box-shadow .12s;-webkit-tap-highlight-color:transparent}
+.boton-tinta:active{transform:translateY(3px);box-shadow:0 0 0 var(--tinta)}
+.mapa-tit{flex:1;min-width:0}
+.mapa-tit h1{font-size:19px;font-weight:700;letter-spacing:-.3px;color:var(--tinta);line-height:1.1}
+.mapa-barra{margin-top:7px;height:12px;border:2px solid var(--tinta);border-radius:99px;background:#fff;overflow:hidden}
+.mapa-barra i{display:block;height:100%;width:0;background:#E8A598;border-radius:99px;
+  box-shadow:inset 0 3px 0 rgba(255,255,255,.45);transition:width .8s var(--spring)}
+.mapa-cuenta{flex:none;font-size:13px;font-weight:700;color:var(--tinta);background:#fff;border:2px solid var(--tinta);
+  border-radius:99px;padding:5px 11px;box-shadow:0 3px 0 var(--tinta)}
+.mapa-intro{font-size:13.5px;font-weight:300;color:var(--muted);line-height:1.5;margin:10px 2px 22px}
+
+/* ── La salida, abajo del todo ── */
+.salida-pie{position:absolute;left:0;right:0;z-index:2;display:flex;flex-direction:column;align-items:center;text-align:center}
+.salida-pie .mapa-intro{max-width:300px;margin:12px auto 0}
+.salida-puntos{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+.salida-puntos i{display:block;width:12px;height:12px;border-radius:50%;background:#E8A598;border:2px solid var(--tinta)}
+.salida-cartel{display:inline-flex;align-items:center;gap:6px;padding:6px 14px 6px 11px;border-radius:12px;background:#fff;
+  border:2px solid var(--tinta);box-shadow:0 3px 0 var(--tinta);font-size:13px;font-weight:700;color:var(--tinta);
+  letter-spacing:.4px;text-transform:uppercase}
+.salida-cartel .material-symbols-outlined{width:auto;height:auto;display:flex;font-size:18px;color:#C45B4E;
+  font-variation-settings:'FILL' 1,'wght' 500,'GRAD' 0,'opsz' 20}
+
+/* ── El corazón (Lottie) del medallón de la meta ── */
+/* Dos lienzos: detrás la pegatina blanca (se pinta una vez), delante el corazón que late. Sin
+   filtros CSS mientras late: el recorte va dentro del lienzo de detrás. */
+.salida-lottie{position:absolute;inset:-14px;pointer-events:none}
+.salida-lottie canvas,.salida-anim{position:absolute;inset:0;width:100%;height:100%}
+.salida-anim canvas{display:block}
+/* Icono fijo: se ve si no hay Lottie (queda tapado cuando el corazón se monta). */
+.meta-medalla .salida-fijo{position:absolute;inset:0;width:auto;height:auto;display:flex;align-items:center;
+  justify-content:center;font-size:64px;color:#C45B4E;font-variation-settings:'FILL' 1,'wght' 500,'GRAD' 0,'opsz' 48}
+.meta-medalla:has(.salida-lottie canvas) .salida-fijo{opacity:0}
+
+/* ── El sendero ── */
+.ruta{position:relative;margin:0 auto}
+
+.punto{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;z-index:2;
+  background:var(--apagado);border:2px solid transparent;scale:.78;transition:background .2s,border-color .2s,scale .2s}
+.punto.hecho{background:var(--c);border-color:var(--tinta);scale:1}
+
+/* ── Hitos ── */
+.mapa .hito{position:absolute;width:68px;height:68px;margin:-34px 0 0 -34px;padding:0;border-radius:50%;z-index:4;
+  background:var(--bloq);border:2.5px solid var(--tinta);box-shadow:0 5px 0 var(--tinta);
+  display:flex;align-items:center;justify-content:center;
+  transition:transform .12s,box-shadow .12s,border-color .25s;-webkit-tap-highlight-color:transparent}
+.mapa .hito:active{transform:translateY(4px);box-shadow:0 1px 0 var(--tinta)}
+.mapa .hito.bloqueado{border-color:var(--bloq-borde);box-shadow:0 5px 0 var(--bloq-borde)}
+.mapa .hito .relleno{position:absolute;inset:0;border-radius:50%;background:var(--c);scale:1;
+  box-shadow:inset 0 5px 0 rgba(255,255,255,.28)}
+.mapa .hito.bloqueado .relleno{scale:0}
+/* Selectores dobles: la hoja de Google Fonts llega después y su display pisa el flex. */
+.mapa .hito .ic,.mapa .hito .candado{position:relative;width:auto;height:auto;display:flex;font-size:32px;color:var(--ic,var(--tinta));
+  font-variation-settings:'FILL' 1,'wght' 500,'GRAD' 0,'opsz' 32}
+.mapa .hito .candado{position:absolute;inset:0;align-items:center;justify-content:center;color:#B3ACA6;font-size:28px;opacity:0}
+.mapa .hito.bloqueado .ic{opacity:0}
+.mapa .hito.bloqueado .candado{opacity:1}
+.mapa .hito .insignia{position:absolute;right:-7px;bottom:-5px;width:27px;height:27px;border-radius:50%;
+  background:#8BA888;border:2px solid var(--tinta);display:flex;align-items:center;justify-content:center;scale:0;z-index:2}
+.mapa .hito .insignia .material-symbols-outlined{width:auto;height:auto;display:flex;font-size:17px;color:#fff;
+  font-variation-settings:'FILL' 1,'wght' 700,'GRAD' 0,'opsz' 20}
+.mapa .hito.hecho .insignia{scale:1}
+
+/* El que toca: un aro de puntos que gira y un pulso que se abre. */
+.mapa .hito.actual::before{content:'';position:absolute;inset:-11px;border-radius:50%;
+  border:2.5px dashed var(--tinta);opacity:.55;animation:mapa-girar 12s linear infinite}
+.mapa .hito.actual::after{content:'';position:absolute;inset:-4px;border-radius:50%;
+  border:3px solid var(--c);animation:mapa-pulso 1.8s ease-out infinite;pointer-events:none}
+@keyframes mapa-girar{to{rotate:360deg}}
+@keyframes mapa-pulso{0%{scale:1;opacity:.9}100%{scale:1.55;opacity:0}}
+
+/* La meta: el medallón del corazón, más grande, como un logro. Bloqueado, en blanco y negro y
+   quieto (el filtro es estático: no cuesta nada); al desbloquearlo se colorea despacio. */
+.mapa .hito.meta{width:128px;height:128px;margin:-64px 0 0 -64px;--c:#E8A598;box-shadow:0 6px 0 var(--tinta);
+  background:#F6DCD5 radial-gradient(circle at 50% 42%,#FFF4F0 0,#F6DCD5 62%)}
+.mapa .hito.meta.bloqueado{background:#EEEAE6 radial-gradient(circle at 50% 42%,#F8F6F4 0,#EAE6E2 62%);
+  box-shadow:0 6px 0 var(--bloq-borde)}
+.mapa .hito.meta .meta-medalla{position:absolute;inset:0;border-radius:50%;pointer-events:none;transition:filter 1s ease}
+.mapa .hito.meta.bloqueado .meta-medalla{filter:grayscale(1) opacity(.75)}
+.mapa .hito.meta .meta-candado{position:absolute;right:-2px;bottom:2px;width:36px;height:36px;border-radius:50%;z-index:2;
+  background:#fff;border:2px solid var(--bloq-borde);display:flex;align-items:center;justify-content:center;scale:0}
+.mapa .hito.meta .meta-candado .material-symbols-outlined{width:auto;height:auto;display:flex;font-size:20px;color:#A8A29C;
+  font-variation-settings:'FILL' 1,'wght' 600,'GRAD' 0,'opsz' 20}
+.mapa .hito.meta.bloqueado .meta-candado{scale:1}
+.meta-ritmo{position:absolute;z-index:5;translate:-50% 0;padding:4px 11px;border-radius:99px;background:#fff;
+  border:2px solid var(--tinta);box-shadow:0 3px 0 var(--tinta);font-size:12px;font-weight:700;color:var(--tinta);
+  letter-spacing:.2px;white-space:nowrap;scale:0;opacity:0;pointer-events:none}
+.meta-ritmo.visible{scale:1;opacity:1}
+
+/* ── Rótulos de los hitos ── */
+.etq{position:absolute;z-index:3;display:flex;flex-direction:column;gap:1px;translate:0 -50%;pointer-events:none}
+.etq small{font-size:10.5px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:var(--muted)}
+.etq b{font-size:14px;font-weight:600;line-height:1.22;color:var(--tinta)}
+.etq.bloqueada b{color:#ABA6A1}
+.etq.bloqueada small{color:#BDB8B3}
+
+/* ── Carteles de tramo ── */
+.tramo{position:absolute;left:0;right:0;height:72px;z-index:5;display:flex;align-items:center;gap:12px;padding:0 14px;
+  border:2.5px solid var(--tinta);border-radius:18px;background:var(--cb);box-shadow:0 5px 0 var(--tinta)}
+.tramo-ic{width:42px;height:42px;flex:none;border-radius:13px;background:var(--ci);border:2px solid var(--tinta);
+  display:flex;align-items:center;justify-content:center}
+.tramo .tramo-ic .material-symbols-outlined{width:auto;height:auto;display:flex;font-size:24px;color:var(--tinta);
+  font-variation-settings:'FILL' 1,'wght' 500,'GRAD' 0,'opsz' 24}
+.tramo-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.tramo-txt small{font-size:10.5px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:var(--tinta);opacity:.62}
+.tramo-txt b{font-size:17px;font-weight:700;letter-spacing:-.2px;color:var(--tinta)}
+.tramo-ok{width:30px;height:30px;flex:none;border-radius:50%;background:#8BA888;border:2px solid var(--tinta);
+  display:flex;align-items:center;justify-content:center;scale:0;transition:scale .35s cubic-bezier(.3,1.5,.6,1)}
+.tramo .tramo-ok .material-symbols-outlined{width:auto;height:auto;display:flex;font-size:18px;color:#fff;
+  font-variation-settings:'FILL' 1,'wght' 700,'GRAD' 0,'opsz' 20}
+.tramo.completo .tramo-ok{scale:1}
+
+/* ── Adornos ── */
+/* La sombra dura va en el SVG de dentro, no en el que se mueve: así se pinta una vez y el
+   compositor solo desplaza la capa. Y solo flotan los adornos a la vista (.viva). */
+.deco{position:absolute;z-index:1;translate:0 -50%;rotate:var(--giro,0deg);pointer-events:none;will-change:translate}
+.deco.viva{animation:mapa-flotar 3.6s ease-in-out infinite}
+.deco svg{display:block;filter:drop-shadow(0 3px 0 #2C3E50)}
+@keyframes mapa-flotar{0%,100%{translate:0 -50%}50%{translate:0 calc(-50% - 6px)}}
+
+/* ── Latido ── */
+.latido{position:absolute;left:0;top:0;width:46px;height:42px;z-index:8;cursor:pointer;will-change:transform}
+.latido-cuerpo{width:100%;height:100%;transform-origin:50% 92%;will-change:transform}
+.latido-cuerpo svg{display:block;width:100%;height:100%;overflow:visible}
+/* Late como un corazón: dos golpes y descanso. */
+.latido-cuerpo.late{animation:mapa-latir 1.7s ease-in-out infinite}
+@keyframes mapa-latir{0%,42%,100%{transform:scale(1)}9%{transform:scale(1.09,1.11)}17%{transform:scale(.99)}26%{transform:scale(1.06)}}
+.latido .ojo{transform-box:fill-box;transform-origin:center;animation:mapa-parpadeo 4.4s infinite}
+@keyframes mapa-parpadeo{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.12)}}
+
+/* ── Bocadillo ── */
+.bocadillo{position:absolute;z-index:9;padding:6px 11px;border-radius:12px;background:#fff;border:2px solid var(--tinta);
+  box-shadow:0 3px 0 var(--tinta);font:700 13px Lexend,system-ui,sans-serif;color:var(--tinta);white-space:nowrap;
+  opacity:0;pointer-events:none;-webkit-tap-highlight-color:transparent}
+.bocadillo.visible{opacity:1;pointer-events:auto;animation:mapa-bocadillo 2.4s ease-in-out infinite}
+@keyframes mapa-bocadillo{0%,100%{translate:0 0}50%{translate:0 -4px}}
+.bocadillo::before{content:'';position:absolute;top:50%;left:-7px;width:10px;height:10px;background:#fff;
+  border-left:2px solid var(--tinta);border-bottom:2px solid var(--tinta);translate:0 -50%;rotate:45deg}
+.bocadillo.a-la-izquierda::before{left:auto;right:-7px;rotate:-135deg}
+.bocadillo.arriba::before{top:auto;bottom:-7px;left:var(--cola,50%);translate:-50% 0;rotate:-45deg}
+
+/* ── Chispas y avisos ── */
+.chispa{position:absolute;z-index:7;width:18px;height:18px;pointer-events:none}
+.chispa svg{display:block}
+.pista{position:absolute;z-index:10;translate:-50% 0;padding:7px 11px;border-radius:11px;background:var(--tinta);
+  color:#fff;font-size:12.5px;font-weight:600;white-space:nowrap;animation:mapa-pista 1.8s ease forwards;pointer-events:none}
+@keyframes mapa-pista{0%{opacity:0;translate:-50% 6px}12%,82%{opacity:1;translate:-50% 0}100%{opacity:0;translate:-50% -4px}}

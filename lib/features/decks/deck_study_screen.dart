@@ -3,17 +3,22 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/audio/background_music.dart';
+import '../../core/diseno/selector_mazos_nuevo.dart';
 import '../../core/models/models.dart';
 import '../../core/providers/progress_provider.dart';
 import '../../core/services/api_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../shared/animaciones/baraja_mazo.dart';
+import '../../shared/animaciones/entrada_mazo.dart';
 import '../../shared/sticker/sticker.dart';
 import '../../core/models/reportes.dart';
 import '../../shared/report/report_button.dart';
 import '../../shared/sticker/textures.dart';
 import '../../shared/widgets/pressable.dart';
 import '../../shared/widgets/zoomable_image.dart';
+import 'widgets/deck_gradient.dart';
 import 'widgets/deck_study_options.dart';
+import 'widgets/save_to_deck.dart';
 
 /// Sesión de estudio de un mazo (repetición espaciada). Pide items al backend
 /// (start-session → next → log → end) y da feedback inmediato tipo flashcard.
@@ -35,7 +40,8 @@ class DeckStudyScreen extends StatefulWidget {
   State<DeckStudyScreen> createState() => _DeckStudyScreenState();
 }
 
-class _DeckStudyScreenState extends State<DeckStudyScreen> with SilencesBackgroundMusic {
+class _DeckStudyScreenState extends State<DeckStudyScreen>
+    with SilencesBackgroundMusic, SingleTickerProviderStateMixin {
   static const _letters = ['A', 'B', 'C', 'D', 'E', 'F'];
 
   String? _sessionId;
@@ -48,6 +54,27 @@ class _DeckStudyScreenState extends State<DeckStudyScreen> with SilencesBackgrou
   bool _loadingItem = true;
   String? _error;
 
+  /// La entrada (la baraja que se mezcla y la carta que vuela a su sitio)
+  /// tapa la pantalla hasta que la primera carta aterriza.
+  bool _entrando = true;
+
+  /// La primera carta: la que llega volando de la baraja.
+  String? _primeraId;
+  final GlobalKey _cartaPrimera = GlobalKey();
+
+  /// Al aterrizar, el texto de la carta, las opciones y la barra de abajo
+  /// entran escalonados. Después se queda en 1 y no hace nada.
+  late final AnimationController _revelado =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 560));
+  late final Animation<double> _apareceTexto = _tramo(0, 0.45);
+  late final Animation<double> _apareceBarra = _tramo(0.45, 1);
+  late final List<Animation<double>> _apareceOpcion = [
+    for (var i = 0; i < 6; i++) _tramo(0.15 + 0.08 * i, 0.6 + 0.08 * i),
+  ];
+
+  Animation<double> _tramo(double desde, double hasta) =>
+      CurvedAnimation(parent: _revelado, curve: Interval(desde, hasta, curve: Curves.easeOut));
+
   int _answered = 0;
   int _correct = 0;
 
@@ -57,6 +84,48 @@ class _DeckStudyScreenState extends State<DeckStudyScreen> with SilencesBackgrou
   void initState() {
     super.initState();
     _begin();
+  }
+
+  @override
+  void dispose() {
+    _revelado.dispose();
+    super.dispose();
+  }
+
+  /// Los colores de la baraja de la entrada: los de la portada del mazo.
+  PaletaBaraja get _paleta {
+    final g = deckGradientOf(widget.deck.bannerGradient);
+    return PaletaBaraja(claro: g.light, oscuro: g.dark, medio: g.mid);
+  }
+
+  String get _detalleEntrada {
+    final o = widget.options;
+    final partes = <String>['Hasta ${o.limit} cartas'];
+    if (o.mode == 'smart') {
+      partes.add('repaso inteligente');
+    } else if (o.status != null) {
+      final estado = kDeckStatusOptions.where((e) => e.value == o.status).firstOrNull;
+      if (estado != null) partes.add(estado.label.toLowerCase());
+    }
+    return partes.join(' · ');
+  }
+
+  /// Dónde está en la pantalla la tarjeta de la primera pregunta: ahí aterriza
+  /// la carta de la entrada.
+  Rect? _rectPrimeraCarta() {
+    final caja = _cartaPrimera.currentContext?.findRenderObject();
+    if (caja is! RenderBox || !caja.attached || !caja.hasSize) return null;
+    return caja.localToGlobal(Offset.zero) & caja.size;
+  }
+
+  void _terminaEntrada(bool volo) {
+    if (!mounted) return;
+    setState(() => _entrando = false);
+    if (volo) {
+      _revelado.forward(from: 0);
+    } else {
+      _revelado.value = 1;
+    }
   }
 
   Future<void> _begin() async {
@@ -96,6 +165,7 @@ class _DeckStudyScreenState extends State<DeckStudyScreen> with SilencesBackgrou
       }
       setState(() {
         _current = item;
+        _primeraId ??= item.itemId;
         _loadingItem = false;
       });
     } catch (_) {
@@ -179,7 +249,23 @@ class _DeckStudyScreenState extends State<DeckStudyScreen> with SilencesBackgrou
             ),
         ],
       ),
-      body: _body(),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          _body(),
+          if (_entrando && _error == null)
+            EntradaMazo(
+              listo: _current != null || _finished,
+              destino: _rectPrimeraCarta,
+              alTerminar: _terminaEntrada,
+              alCancelar: () => Navigator.of(context).maybePop(),
+              paleta: _paleta,
+              titulo: 'Barajando tu mazo',
+              detalle: _detalleEntrada,
+              fondo: AppColors.background,
+            ),
+        ],
+      ),
     );
   }
 
@@ -254,25 +340,51 @@ class _DeckStudyScreenState extends State<DeckStudyScreen> with SilencesBackgrou
                       children: [
                         _questionCard(q),
                         const SizedBox(height: 18),
-                        ..._options(q),
+                        for (final (i, opcion) in _options(q).indexed) _entraOpcion(i, opcion),
                       ],
                     ),
                   ),
                 ),
-                _bottomBar(q),
+                FadeTransition(opacity: _apareceBarra, child: _bottomBar(q)),
               ],
             ),
     );
   }
 
+  /// Una opción que entra desde abajo al aterrizar la primera carta.
+  Widget _entraOpcion(int i, Widget opcion) {
+    final a = _apareceOpcion[i < 6 ? i : 5];
+    return AnimatedBuilder(
+      animation: a,
+      child: opcion,
+      builder: (context, child) => Transform.translate(
+        offset: Offset(0, 16 * (1 - a.value)),
+        child: Opacity(opacity: a.value, child: child),
+      ),
+    );
+  }
+
   Widget _questionCard(DeckCard q) {
+    final primera = q.itemId == _primeraId;
+    // Mientras la primera carta vuela desde la baraja, su sitio se queda vacío.
+    return Opacity(
+      opacity: primera && _entrando ? 0 : 1,
+      child: _tarjetaPregunta(q, clave: primera ? _cartaPrimera : null),
+    );
+  }
+
+  Widget _tarjetaPregunta(DeckCard q, {Key? clave}) {
     return StickerCard(
+      key: clave,
       depth: 5,
       radius: 22,
       padding: const EdgeInsets.all(20),
       // Cartulina rayada: la carta que se repasa es una ficha de estudio.
       texture: ruledPaper(step: 30),
-      child: Column(
+      // Al aterrizar la primera carta, el texto se funde sobre la ficha.
+      child: FadeTransition(
+        opacity: _apareceTexto,
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(children: [
@@ -291,6 +403,15 @@ class _DeckStudyScreenState extends State<DeckStudyScreen> with SilencesBackgrou
               optionCount: q.options.length,
               color: kMuted,
             ),
+            // En Seda (con el selector de mazos nuevo), guardar la pregunta en OTROS mazos sin salir
+            // del estudio. El que se estudia no se ofrece: ya está ahí.
+            if (SelectorMazosNuevo.de(context))
+              SaveToDeckButton(
+                questionId: q.questionId,
+                excluirMazo: widget.deck.id,
+                size: 20,
+                color: kMuted,
+              ),
           ]),
           const SizedBox(height: 12),
           Text(
@@ -309,6 +430,7 @@ class _DeckStudyScreenState extends State<DeckStudyScreen> with SilencesBackgrou
                 borderRadius: BorderRadius.circular(14)),
           ],
         ],
+        ),
       ),
     );
   }

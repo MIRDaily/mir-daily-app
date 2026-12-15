@@ -12,6 +12,7 @@ import '../../shared/sticker/sticker.dart';
 import '../../shared/sticker/textures.dart';
 import 'deck_items_trash_screen.dart';
 import 'deck_study_screen.dart';
+import 'widgets/almacen_selector_mazos.dart';
 import 'widgets/deck_gradient.dart';
 import 'widgets/deck_study_options.dart';
 import 'widgets/highlighted_text.dart';
@@ -80,11 +81,15 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
   @override
   void initState() {
     super.initState();
+    // Aquí se crean, borran y renombran mazos y se quitan preguntas: lo que el selector de «guardar
+    // en un mazo» tiene en memoria se da por caducado al entrar y al salir.
+    AlmacenSelectorMazos.instancia.caducar();
     _load();
   }
 
   @override
   void dispose() {
+    AlmacenSelectorMazos.instancia.caducar();
     _searchDebounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();
@@ -415,6 +420,8 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
           content: const Text('Pregunta enviada a la papelera'),
           behavior: SnackBarBehavior.floating,
           backgroundColor: AppColors.textPrimary,
+          // Con botón, Flutter lo dejaría fijo en todas las pantallas hasta tocarlo.
+          persist: false,
           action: SnackBarAction(
             label: 'Deshacer',
             textColor: AppColors.primary,

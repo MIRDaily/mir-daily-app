@@ -44,12 +44,39 @@ class FlashcardStudyScreen extends StatefulWidget {
   State<FlashcardStudyScreen> createState() => _FlashcardStudyScreenState();
 }
 
-typedef _Deshacer = ({Flashcard card, int grade});
+/// Lo que hace falta para deshacer: la tarjeta, su grado y por qué lado se fue (vuelve por ahí).
+typedef _Deshacer = ({Flashcard card, int grade, bool derecha});
 
-class _FlashcardStudyScreenState extends State<FlashcardStudyScreen> with SilencesBackgroundMusic {
+/// Lo que tarda en irse la tarjeta contestada, y en volver al deshacer.
+const _kSalida = Duration(milliseconds: 360);
+const _kVuelta = Duration(milliseconds: 440);
+
+class _FlashcardStudyScreenState extends State<FlashcardStudyScreen>
+    with SilencesBackgroundMusic, SingleTickerProviderStateMixin {
   String? _sessionId;
   bool _sessionEnded = false;
   Flashcard? _card;
+
+  /// Cada tarjeta que se enseña es un turno, y con cada turno la tarjeta se monta de cero: así la
+  /// siguiente llega SIEMPRE por el anverso. Antes se reutilizaba la de la anterior, que se
+  /// des-giraba con la animación con el texto nuevo ya puesto, y durante el giro se leía la
+  /// respuesta de la siguiente. No vale el id: una fallada puede volver justo detrás de sí misma.
+  int _turno = 0;
+
+  /// Contestada, a la espera de la siguiente: en su sitio, una tarjeta en blanco de frente.
+  bool _esperando = false;
+
+  /// La tarjeta que vuela: la contestada, que se va, o la que vuelve (al deshacer o si falla la red).
+  _Volante? _volante;
+
+  late final AnimationController _vuelo = AnimationController(vsync: this, duration: _kSalida, reverseDuration: _kVuelta);
+
+  /// Se va deprisa desde el primer fotograma (responde al toque) y al volver se posa despacio.
+  late final CurvedAnimation _vueloCurva =
+      CurvedAnimation(parent: _vuelo, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+
+  /// La tarjeta en blanco que espera a la siguiente: el anverso sin texto, igual que el de verdad.
+  late final Widget _enBlanco = _caraFlashcard(text: '', label: 'ANVERSO', accent: kAccent);
   Map<int, GradePreview> _preview = const {};
   bool _loading = true;
   bool _busy = false;
@@ -79,7 +106,9 @@ class _FlashcardStudyScreenState extends State<FlashcardStudyScreen> with Silenc
   Escalera? _ladderAntes;
   String _unlockedMsg = '';
 
-  ApiService get _api => context.read<ApiService>();
+  /// Se guarda la primera vez (en initState): `dispose` cierra la sesión con él, y ahí el contexto
+  /// ya no sirve para buscarlo (en debug, «deactivated widget's ancestor» al salir a medias).
+  late final ApiService _api = context.read<ApiService>();
 
   @override
   void initState() {
@@ -101,6 +130,8 @@ class _FlashcardStudyScreenState extends State<FlashcardStudyScreen> with Silenc
   void dispose() {
     // Cerrar la sesión es "best-effort": si falla, el backend la caduca sola.
     _endSession();
+    _vueloCurva.dispose();
+    _vuelo.dispose();
     super.dispose();
   }
 
@@ -140,11 +171,13 @@ class _FlashcardStudyScreenState extends State<FlashcardStudyScreen> with Silenc
     }
   }
 
-  Future<void> _next() async {
+  /// Pide la siguiente a `/next`. Con [conRueda], la rueda de carga mientras llega (al empezar o al
+  /// borrar); sin ella (tras contestar en el modo de antes), la tarjeta en blanco que ya está.
+  Future<void> _next({bool conRueda = true}) async {
     final id = _sessionId;
     if (id == null) return;
     setState(() {
-      _loading = true;
+      if (conRueda) _loading = true;
       _revealed = false;
     });
     try {
@@ -157,6 +190,11 @@ class _FlashcardStudyScreenState extends State<FlashcardStudyScreen> with Silenc
         _error = e is ApiException ? e.message : 'No se pudo cargar la siguiente tarjeta.';
         _loading = false;
         _busy = false;
+        if (_esperando) {
+          // La contestada ya se fue: sin siguiente, el aviso del fallo.
+          _esperando = false;
+          _card = null;
+        }
       });
     }
   }
@@ -167,9 +205,11 @@ class _FlashcardStudyScreenState extends State<FlashcardStudyScreen> with Silenc
     setState(() {
       _loading = false;
       _busy = false;
+      _esperando = false;
       _revealed = false;
       if (res.kind == FlashNextKind.card) {
         _card = res.card;
+        _turno++;
         _preview = res.preview;
         _shownAt = DateTime.now();
         _showSource = false;
@@ -195,18 +235,32 @@ class _FlashcardStudyScreenState extends State<FlashcardStudyScreen> with Silenc
     }).catchError((_) {});
   }
 
+  /// La mejor nota de los botones en uso («Me la sabía» en el semáforo, «Fácil» en Anki) se va por
+  /// la derecha; las demás, por la izquierda.
+  bool _vaPorLaDerecha(int grade) => grade >= botonesDe(_botones).last.grade;
+
   Future<void> _answer(int grade) async {
     final id = _sessionId;
     final card = _card;
-    if (id == null || card == null || _busy || !_revealed) return;
+    if (id == null || card == null || _busy || _undoing || _esperando || !_revealed) return;
 
-    setState(() => _busy = true);
+    final derecha = _vaPorLaDerecha(grade);
     HapticFeedback.lightImpact();
     final segundos = DateTime.now().difference(_shownAt).inSeconds;
+    // La contestada sale volando YA, sin esperar al servidor, y en su sitio queda una tarjeta en
+    // blanco, de frente, que recibe el texto de la siguiente en cuanto llega.
+    setState(() {
+      _busy = true;
+      _esperando = true;
+      _revealed = false;
+      _showSource = false;
+      _volante = _Volante(card, derecha: derecha);
+    });
+    _vuelo.forward(from: 0).whenCompleteOrCancel(_alSalir);
     void apuntar() => setState(() {
           _studied++;
           _byGrade[grade] = (_byGrade[grade] ?? 0) + 1;
-          _undoStack.add((card: card, grade: grade));
+          _undoStack.add((card: card, grade: grade, derecha: derecha));
         });
     try {
       if (ApiService.usarAnswer) {
@@ -231,12 +285,40 @@ class _FlashcardStudyScreenState extends State<FlashcardStudyScreen> with Silenc
         );
         if (!mounted) return;
         apuntar();
-        await _next();
+        await _next(conRueda: false);
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _busy = false);
       _toast(e is ApiException ? e.message : 'No se pudo registrar la respuesta.');
+      // No se ha apuntado: la tarjeta vuelve a su sitio, girada, para contestarla otra vez.
+      final volante = _volante;
+      setState(() => _volante = identical(volante?.card, card) ? volante!.vuelve() : _Volante(card, derecha: derecha, sale: false));
+      if (!await _volverAlSitio() || !mounted) return;
+      setState(() {
+        _volante = null;
+        _esperando = false;
+        _revealed = true;
+        _busy = false;
+        _turno++;
+      });
+    }
+  }
+
+  /// La contestada ya ha salido de la pantalla: fuera del árbol. Si en vez de llegar al final la han
+  /// hecho volver (deshacer o fallo de red), se queda: la quita quien la hace volver.
+  void _alSalir() {
+    if (!mounted || _vuelo.status != AnimationStatus.completed || _volante?.sale != true) return;
+    setState(() => _volante = null);
+  }
+
+  /// Hace volver a la que vuela hasta su sitio: desde donde esté si aún se estaba yendo, o desde
+  /// fuera de la pantalla. `false` si se cortó (la pantalla se cerró).
+  Future<bool> _volverAlSitio() async {
+    try {
+      await _vuelo.reverse(from: _vuelo.isAnimating ? null : 1).orCancel;
+      return true;
+    } on TickerCanceled {
+      return false;
     }
   }
 
@@ -254,16 +336,28 @@ class _FlashcardStudyScreenState extends State<FlashcardStudyScreen> with Silenc
         return;
       }
       final ultimo = _undoStack.removeLast();
+      // La tarjeta vuelve volando por donde se fue, ya girada: quien deshace quiere cambiar la
+      // respuesta, no volver a leerse el anverso. Si aún se estaba yendo, se da la vuelta ahí mismo.
+      final volante = _volante;
       setState(() {
         _studied = math.max(0, _studied - 1);
         _byGrade[ultimo.grade] = math.max(0, (_byGrade[ultimo.grade] ?? 0) - 1);
-        // Se vuelve a enseñar la tarjeta ya girada: quien deshace quiere cambiar la respuesta, no
-        // volver a leerse el anverso. Los intervalos, los del estado restaurado.
-        _card = ultimo.card;
-        _preview = restored.preview;
-        _revealed = true;
         _finished = null;
         _sessionEnded = false;
+        _volante = identical(volante?.card, ultimo.card)
+            ? volante!.vuelve()
+            : _Volante(ultimo.card, derecha: ultimo.derecha, sale: false);
+      });
+      if (!await _volverAlSitio() || !mounted) return;
+      setState(() {
+        _volante = null;
+        _card = ultimo.card;
+        _turno++;
+        // Los intervalos, los del estado restaurado.
+        _preview = restored.preview;
+        _revealed = true;
+        _esperando = false;
+        _showSource = false;
         _shownAt = DateTime.now();
       });
     } catch (e) {
@@ -377,47 +471,63 @@ class _FlashcardStudyScreenState extends State<FlashcardStudyScreen> with Silenc
           ),
         ),
       ),
+      // El cambio entre estudio, resumen, carga y error se funde: así el resumen no salta encima de
+      // la última tarjeta mientras se va. Las claves son por MODO: pasar de tarjeta no lo dispara.
       body: SafeArea(
         top: false,
-        child: _error != null && _card == null && _finished == null
-            ? _Message(
-                icon: Icons.cloud_off_rounded,
-                title: 'Algo ha fallado',
-                body: _error!,
-                actionLabel: 'Volver',
-                onAction: () => Navigator.of(context).pop(FlashStudyExit.volver),
-              )
-            : _finished != null
-                ? _finishedView()
-                : _loading || _card == null
-                    ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
-                    : _studyView(_card!),
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 240),
+          layoutBuilder: (actual, anteriores) =>
+              Stack(fit: StackFit.expand, children: [...anteriores, if (actual != null) actual]),
+          child: _cuerpo(),
+        ),
       ),
     );
   }
 
-  Widget _studyView(Flashcard card) {
+  Widget _cuerpo() {
+    if (_error != null && _card == null && _finished == null && !_esperando) {
+      return _Message(
+        key: const ValueKey('error'),
+        icon: Icons.cloud_off_rounded,
+        title: 'Algo ha fallado',
+        body: _error!,
+        actionLabel: 'Volver',
+        onAction: () => Navigator.of(context).pop(FlashStudyExit.volver),
+      );
+    }
+    // El resumen espera a que la última haya salido de la pantalla.
+    if (_finished != null && _volante == null) return KeyedSubtree(key: const ValueKey('fin'), child: _finishedView());
+    if (_volante != null || (!_loading && (_card != null || _esperando))) {
+      return KeyedSubtree(key: const ValueKey('estudio'), child: _studyView());
+    }
+    return const Center(key: ValueKey('rueda'), child: CircularProgressIndicator(color: AppColors.primary));
+  }
+
+  Widget _studyView() {
     final ancho = MediaQuery.sizeOf(context).width >= 560;
+    // La tarjeta de turno: null mientras se espera a la siguiente o si ya no hay más.
+    final card = _esperando ? null : _card;
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 12, 0),
           child: Row(children: [
-            if (card.level != null) NivelBadge(card.level!),
-            if (card.tema.isNotEmpty) ...[
+            if (card?.level != null) NivelBadge(card!.level!),
+            if (card != null && card.tema.isNotEmpty) ...[
               const SizedBox(width: 6),
               Flexible(child: DocChip(label: card.tema, icon: Icons.sell_rounded)),
             ],
             const Spacer(),
             IconButton(
               tooltip: 'Editar esta tarjeta',
-              onPressed: _busy ? null : _editCurrent,
+              onPressed: card == null || _busy ? null : _editCurrent,
               icon: const Icon(Icons.edit_rounded, size: 20),
               color: kMuted,
             ),
             IconButton(
               tooltip: 'Borrar esta tarjeta',
-              onPressed: _busy ? null : _deleteCurrent,
+              onPressed: card == null || _busy ? null : _deleteCurrent,
               icon: const Icon(Icons.delete_outline_rounded, size: 20),
               color: kMuted,
             ),
@@ -426,11 +536,21 @@ class _FlashcardStudyScreenState extends State<FlashcardStudyScreen> with Silenc
         Expanded(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-            child: _FlipCard(
-              revealed: _revealed,
-              front: card.front,
-              back: card.back,
-              onTap: () => setState(() => _revealed = !_revealed),
+            child: _MesaDeTarjetas(
+              vuelo: _vueloCurva,
+              volante: _volante,
+              debajo: _esperando
+                  ? _enBlanco
+                  : card == null
+                      ? const SizedBox.shrink()
+                      : _FlipCard(
+                          // Turno nuevo, tarjeta nueva: llega por el anverso, sin girar.
+                          key: ValueKey(_turno),
+                          revealed: _revealed,
+                          front: card.front,
+                          back: card.back,
+                          onTap: () => setState(() => _revealed = !_revealed),
+                        ),
             ),
           ),
         ),
@@ -443,12 +563,16 @@ class _FlashcardStudyScreenState extends State<FlashcardStudyScreen> with Silenc
           child: SafeArea(
             top: false,
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              if (!_revealed)
+              if (!_revealed || card == null)
                 StickerButton(
                   label: 'Mostrar respuesta',
                   icon: Icons.flip_rounded,
                   expand: true,
-                  onPressed: () => setState(() => _revealed = true),
+                  // Mientras llega la siguiente (un cuarto de segundo) no hace nada, pero no se
+                  // apaga: apagado y encendido en un instante, parpadearía.
+                  onPressed: () {
+                    if (card != null) setState(() => _revealed = true);
+                  },
                 )
               else
                 _GradeGrid(
@@ -459,10 +583,10 @@ class _FlashcardStudyScreenState extends State<FlashcardStudyScreen> with Silenc
                   disabled: _busy,
                   onGrade: _answer,
                 ),
-              if (_revealed && card.source != null) ...[
+              if (_revealed && card?.source != null) ...[
                 const SizedBox(height: 10),
                 _Fuente(
-                  source: card.source!,
+                  source: card!.source!,
                   abierta: _showSource,
                   onAlternar: () => setState(() => _showSource = !_showSource),
                 ),
@@ -722,6 +846,7 @@ class _FlipCard extends StatefulWidget {
   final VoidCallback onTap;
 
   const _FlipCard({
+    super.key,
     required this.revealed,
     required this.front,
     required this.back,
@@ -732,8 +857,7 @@ class _FlipCard extends StatefulWidget {
   State<_FlipCard> createState() => _FlipCardState();
 }
 
-class _FlipCardState extends State<_FlipCard>
-    with SingleTickerProviderStateMixin {
+class _FlipCardState extends State<_FlipCard> with TickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 420),
@@ -743,8 +867,16 @@ class _FlipCardState extends State<_FlipCard>
   late final CurvedAnimation _t =
       CurvedAnimation(parent: _c, curve: kEaseOut);
 
-  // Las caras, cacheadas. Solo se rehacen si cambia el texto, o sea al pasar
-  // de tarjeta.
+  /// El texto de una tarjeta recién llegada aparece fundiéndose sobre la cartulina en blanco que la
+  /// esperaba. La que vuelve ya girada (deshacer) lo trae puesto.
+  late final AnimationController _texto = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 200),
+    value: widget.revealed ? 1 : 0,
+  );
+
+  // Las caras, cacheadas. Solo se rehacen si cambia el texto (al editar la
+  // tarjeta: cada tarjeta nueva monta su propio _FlipCard).
   Widget? _frontFace;
   Widget? _backFace;
 
@@ -752,6 +884,7 @@ class _FlipCardState extends State<_FlipCard>
   void initState() {
     super.initState();
     _buildFaces();
+    _texto.forward();
   }
 
   @override
@@ -764,15 +897,17 @@ class _FlipCardState extends State<_FlipCard>
   }
 
   void _buildFaces() {
-    _frontFace = _face(
+    _frontFace = _caraFlashcard(
       text: widget.front,
       label: 'ANVERSO',
       accent: kAccent,
+      texto: _texto,
     );
-    _backFace = _face(
+    _backFace = _caraFlashcard(
       text: widget.back,
       label: 'REVERSO',
       accent: AppColors.success,
+      texto: _texto,
     );
   }
 
@@ -780,6 +915,7 @@ class _FlipCardState extends State<_FlipCard>
   void dispose() {
     _t.dispose();
     _c.dispose();
+    _texto.dispose();
     super.dispose();
   }
 
@@ -812,45 +948,52 @@ class _FlipCardState extends State<_FlipCard>
       ),
     );
   }
+}
 
-  Widget _face({
-    required String text,
-    required String label,
-    required Color accent,
-  }) {
-    return StickerCard(
-      depth: 6,
-      radius: 24,
-      padding: const EdgeInsets.all(22),
-      texture: tintedPaper(accent, step: 30),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                height: 10,
-                width: 10,
-                decoration: BoxDecoration(
-                  color: accent,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: kInk, width: 1.5),
-                ),
+/// Una cara de la flashcard (cartulina con su textura, etiqueta y texto). La comparten la tarjeta
+/// que se voltea, la que vuela y la que espera en blanco: así el relevo entre ellas no se nota.
+/// [texto] funde el texto (la tarjeta recién llegada); sin él, el texto está siempre.
+Widget _caraFlashcard({
+  required String text,
+  required String label,
+  required Color accent,
+  Animation<double>? texto,
+}) {
+  return StickerCard(
+    depth: 6,
+    radius: 24,
+    padding: const EdgeInsets.all(22),
+    texture: tintedPaper(accent, step: 30),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              height: 10,
+              width: 10,
+              decoration: BoxDecoration(
+                color: accent,
+                shape: BoxShape.circle,
+                border: Border.all(color: kInk, width: 1.5),
               ),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1.6,
-                  color: kMuted.withOpacity(0.8),
-                ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1.6,
+                color: kMuted.withOpacity(0.8),
               ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          Expanded(
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        Expanded(
+          child: FadeTransition(
+            opacity: texto ?? kAlwaysCompleteAnimation,
             child: SingleChildScrollView(
               child: Text(
                 text,
@@ -863,18 +1006,96 @@ class _FlipCardState extends State<_FlipCard>
               ),
             ),
           ),
-          Center(
-            child: Text(
-              'Toca la tarjeta para girarla',
-              style: TextStyle(
-                color: kMuted.withOpacity(0.7),
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-              ),
+        ),
+        Center(
+          child: Text(
+            'Toca la tarjeta para girarla',
+            style: TextStyle(
+              color: kMuted.withOpacity(0.7),
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
             ),
           ),
-        ],
-      ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// La tarjeta que vuela: la contestada (se va) o la que vuelve (al deshacer o si falla la red).
+/// Siempre por el reverso, que es como estaba al contestarla. Su cara se monta UNA vez.
+class _Volante {
+  final Flashcard card;
+  final bool derecha;
+
+  /// `true`, se va y se quita sola al salir; `false`, vuelve y la quita quien la hace volver.
+  final bool sale;
+  final Widget cara;
+
+  _Volante(this.card, {required this.derecha, this.sale = true})
+      : cara = RepaintBoundary(
+          child: _caraFlashcard(text: card.back, label: 'REVERSO', accent: AppColors.success),
+        );
+
+  const _Volante._(this.card, this.derecha, this.sale, this.cara);
+
+  /// La misma, con la misma cara ya montada, pero de vuelta.
+  _Volante vuelve() => _Volante._(card, derecha, false, cara);
+}
+
+/// Lo que mide la tarjeta de debajo mientras vuela la otra: está un poco hundida, como la siguiente
+/// de un mazo, y sube a su tamaño según la otra se va (al volver, al revés).
+const _kHundida = 0.94;
+
+/// Donde vive la tarjeta: la de turno (o la que espera en blanco) debajo y, encima, la que vuela.
+///
+/// Con `t` de 0 (en su sitio) a 1 (fuera): se desliza hacia su lado algo más que el ancho de la
+/// pantalla, se inclina hacia donde va, sube un poco (así no se mete bajo los botones al girar) y
+/// se desvanece al final.
+class _MesaDeTarjetas extends StatelessWidget {
+  final Animation<double> vuelo;
+  final _Volante? volante;
+  final Widget debajo;
+
+  const _MesaDeTarjetas({required this.vuelo, required this.volante, required this.debajo});
+
+  @override
+  Widget build(BuildContext context) {
+    final ancho = MediaQuery.sizeOf(context).width;
+    return AnimatedBuilder(
+      animation: vuelo,
+      child: debajo,
+      builder: (context, debajo) {
+        final v = volante;
+        final t = vuelo.value;
+        final lado = v != null && v.derecha ? 1.0 : -1.0;
+        return Stack(
+          fit: StackFit.expand,
+          clipBehavior: Clip.none,
+          children: [
+            // Siempre el mismo envoltorio, vuele algo o no: si entrara y saliera, Flutter volvería
+            // a montar la tarjeta de debajo.
+            Transform.scale(
+              key: const ValueKey('debajo'),
+              scale: v == null ? 1 : _kHundida + (1 - _kHundida) * t,
+              child: debajo,
+            ),
+            if (v != null)
+              IgnorePointer(
+                key: const ValueKey('volante'),
+                child: Opacity(
+                  opacity: t <= 0.7 ? 1 : (1 - (t - 0.7) / 0.3).clamp(0.0, 1.0),
+                  child: Transform(
+                    alignment: Alignment.center,
+                    transform: Matrix4.translationValues(lado * ancho * 1.25 * t, -40 * t, 0)
+                      ..rotateZ(lado * 0.24 * t),
+                    child: v.cara,
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -887,6 +1108,7 @@ class _Message extends StatelessWidget {
   final VoidCallback onAction;
 
   const _Message({
+    super.key,
     required this.icon,
     required this.title,
     required this.body,

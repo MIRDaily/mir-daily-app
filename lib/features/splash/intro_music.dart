@@ -7,6 +7,9 @@ import 'package:flutter/widgets.dart';
 
 import '../../core/providers/settings_provider.dart';
 
+/// Qué suena en la pantalla de carga: el asset (relativo a `assets/`) y si se repite en bucle.
+typedef TemaDeCarga = ({String asset, bool repetir});
+
 /// La musiquilla de la pantalla de carga.
 ///
 /// MOCKUP: es una prueba de cómo quedaría una intro con música, no una
@@ -17,6 +20,8 @@ import '../../core/providers/settings_provider.dart';
 /// Cómo suena:
 ///  - Arranca al abrir la pantalla y se repite en bucle, con un silencio de
 ///    entre [_silencioMin] y [_silencioMax] segundos entre vuelta y vuelta.
+///    (Salvo un tema propio con `repetir: false`, el de la variante Seda: suena
+///    una vez y la pantalla se queda en silencio.)
 ///  - Al pulsar "Continuar" se apaga con un fundido largo ([_fundido]).
 ///  - Se calla sola si la app se va a segundo plano o se apaga la pantalla, y
 ///    vuelve al volver.
@@ -30,11 +35,26 @@ import '../../core/providers/settings_provider.dart';
 ///  - Se puede **silenciar** desde la propia pantalla o desde Preferencias, y
 ///    se recuerda entre sesiones.
 class IntroMusic with WidgetsBindingObserver {
-  IntroMusic(this._settings);
+  /// [tema], si se da, decide qué suena cada vez que arranca: lo usa la variante D (Seda), que
+  /// tiene su propio tema y no lo repite. Si devuelve `null`, o no se da, lo de siempre:
+  /// `intro.mp3` en bucle.
+  IntroMusic(this._settings, {TemaDeCarga? Function()? tema}) : _tema = tema;
 
   final SettingsProvider _settings;
+  final TemaDeCarga? Function()? _tema;
 
-  static const String _asset = 'audio/intro.mp3';
+  static const TemaDeCarga _deSiempre = (asset: 'audio/intro.mp3', repetir: true);
+
+  /// Lo que suena en esta sesión de carga. Se decide en [start].
+  TemaDeCarga _actual = _deSiempre;
+  String get _asset => _actual.asset;
+
+  /// Para los tests: qué ha decidido sonar.
+  @visibleForTesting
+  TemaDeCarga get temaActual => _actual;
+
+  /// Sin repetición, la vuelta ya acabó: la pantalla se queda en silencio hasta «Continuar».
+  bool _acabada = false;
 
   /// Silencio entre una vuelta y la siguiente.
   static const int _silencioMin = 5;
@@ -87,6 +107,8 @@ class IntroMusic with WidgetsBindingObserver {
     // encima de la que ya suena.
     if (_arrancada || _muerto) return;
     _arrancada = true;
+    _actual = _tema?.call() ?? _deSiempre;
+    _acabada = false;
     try {
       silenciada.value = !_settings.introMusic;
       _settings.addListener(_ajusteCambiado);
@@ -122,7 +144,9 @@ class IntroMusic with WidgetsBindingObserver {
   /// de estudio.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (_muerto) return;
+    // Un tema sin repetición que ya acabó no se toca: en Android, `resume()` sobre un
+    // reproductor terminado lo vuelve a empezar, y volver de otra app lo repetiría.
+    if (_muerto || _acabada) return;
     switch (state) {
       case AppLifecycleState.resumed:
         if (_enPausaPorFondo && !_apagando) {
@@ -142,6 +166,10 @@ class IntroMusic with WidgetsBindingObserver {
   }
 
   void _programarVuelta() {
+    if (!_actual.repetir) {
+      _acabada = true;
+      return;
+    }
     if (_muerto || _apagando || _enPausaPorFondo) return;
     final segundos = _silencioMin +
         (DateTime.now().millisecond % (_silencioMax - _silencioMin + 1));
@@ -216,6 +244,7 @@ class IntroMusic with WidgetsBindingObserver {
     _apagando = false;
     _arrancada = false;
     _enPausaPorFondo = false;
+    _acabada = false;
     try {
       await _player.stop();
     } catch (_) {}

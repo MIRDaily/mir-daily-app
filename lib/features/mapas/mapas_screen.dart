@@ -8,26 +8,32 @@
 // - Cada mapa tiene su menú: fijarlo o quitarlo, y moverlo a otra carpeta (la herramienta para
 //   ordenar de verdad).
 //
-// La lista no baja los mapas enteros (sin miniatura hasta la tanda 6 de Studio). Crear, borrar y
-// la IA siguen en la web.
+// La lista no baja los mapas enteros (sin miniatura hasta la tanda 6 de Studio). Crear con IA desde un
+// documento, también aquí (crear_mapa_ia_screen.dart); crear a mano, borrar y los estilos siguen en la web.
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/diseno/orden_nuevo.dart';
+import '../../core/diseno/piezas_orden.dart';
 import '../../core/models/flashcards.dart' show visualAsignatura;
 import '../../core/responsive/breakpoints.dart';
 import '../../core/services/api_service.dart';
 import '../../core/services/carpetas.dart';
 import '../../core/services/haptics_service.dart';
+import '../../core/services/ia_service.dart' show IaArea;
 import '../../core/services/mapas_api.dart';
 import '../../core/theme/app_theme.dart';
+import '../../shared/ia/crear/boton_crear_ia.dart';
+import '../../shared/ia/crear/kit_crear.dart' show HerramientaIa;
 import '../../shared/ia/destino_carpeta.dart' show elegirCarpeta;
 import '../../shared/sticker/sticker.dart';
 import '../flashcards/widgets/flashcards_ui.dart' show iconoAsignatura;
 import '../resumenes/resumenes_grupo.dart' show resolveColorResumen;
 import 'aperturas_mapas.dart';
+import 'crear_mapa_ia_screen.dart';
 import 'mapa_screen.dart';
 import 'mapas_agrupar.dart';
 
@@ -50,9 +56,21 @@ class _MapasScreenState extends State<MapasScreen> {
   /// Las asignaturas desplegadas (null = «Sin clasificar»). Null hasta la primera carga.
   Set<int?>? _abiertas;
 
+  /// Orden nuevo: la lista salió de lo recordado de esta sesión (sin fundido de entrada).
+  bool _deRecuerdo = false;
+
   @override
   void initState() {
     super.initState();
+    if (OrdenNuevo.leer(context)) {
+      final r = RecuerdoOrden.leer<(List<ResumenMapa>, List<AsignaturaCatalogo>?, _Vista)>(context, 'mapas');
+      if (r != null) {
+        _mapas = r.$1;
+        _arbol = r.$2;
+        _vista = r.$3;
+        _deRecuerdo = true;
+      }
+    }
     _cargar();
   }
 
@@ -79,6 +97,7 @@ class _MapasScreenState extends State<MapasScreen> {
         // Sin carpetas en la BD, agrupar no aporta nada.
         if (m.isNotEmpty && m.every((x) => x.carpeta == null)) _vista = _Vista.recientes;
       });
+      if (OrdenNuevo.leer(context)) RecuerdoOrden.guardar(context, 'mapas', (m, _arbol, _vista));
     } catch (e) {
       if (mounted) setState(() => _error = e is MapasException ? e.message : 'No se pudieron cargar los mapas');
     }
@@ -112,6 +131,11 @@ class _MapasScreenState extends State<MapasScreen> {
     _reemplazar(m.copiaCon(abierto: ahora));
     unawaited(AperturasMapas.apuntar(_cuenta(), m.id, ahora));
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => MapaScreen(mapaId: m.id, titulo: m.titulo)));
+    if (mounted) _cargar();
+  }
+
+  Future<void> _crearConIa() async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CrearMapaIaScreen()));
     if (mounted) _cargar();
   }
 
@@ -152,6 +176,7 @@ class _MapasScreenState extends State<MapasScreen> {
   @override
   Widget build(BuildContext context) {
     final mapas = _mapas;
+    if (OrdenNuevo.de(context)) return _pantallaOrden(mapas);
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(title: const Text('Mapas mentales')),
@@ -188,7 +213,61 @@ class _MapasScreenState extends State<MapasScreen> {
     );
   }
 
-  Widget _contenido(List<ResumenMapa> mapas) {
+  /// La pantalla en el orden nuevo (core/diseno/orden_nuevo.dart): el título una vez y desde el
+  /// principio (antes llegaba con los datos), el sitio de la lista mientras carga y la lista de un
+  /// fundido.
+  Widget _pantallaOrden(List<ResumenMapa>? mapas) {
+    final Widget cuerpo;
+    if (mapas != null) {
+      cuerpo = _deRecuerdo ? _contenido(mapas, orden: true) : AparicionOrden(child: _contenido(mapas, orden: true));
+    } else if (_error != null) {
+      cuerpo = Padding(
+        padding: const EdgeInsets.symmetric(vertical: 40),
+        child: Column(children: [
+          Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: kInk, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 14),
+          StickerButton(label: 'Reintentar', icon: Icons.refresh_rounded, onPressed: _cargar),
+        ]),
+      );
+    } else {
+      cuerpo = const EsperaOrden(alto: 360);
+    }
+    // Con la cabecera compacta (core/diseno/cabecera_compacta.dart), el título va en la barra.
+    final enBarra = cabeceraEnBarra(context);
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: enBarra ? barraOrden(titulo: 'Mapas mentales') : AppBar(),
+      body: SafeArea(
+        top: false,
+        child: RefreshIndicator(
+          onRefresh: _cargar,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(context.bodyGutter, 8, context.bodyGutter, 32),
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 760),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    CabeceraOrden(
+                      titulo: 'Mapas mentales',
+                      frase: mapas != null && mapas.isEmpty
+                          ? 'Crea uno desde un documento con la IA, o en la web (Studio → Mapas).'
+                          : 'Míralos y retócalos aquí; créalos con la IA desde un documento o en la web.',
+                      enBarra: enBarra,
+                    ),
+                    cuerpo,
+                  ]),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _contenido(List<ResumenMapa> mapas, {bool orden = false}) {
     final grupos = agruparPorCarpeta(mapas, _arbol);
     final buscando = _buscar.trim().isNotEmpty;
     final fijados = [for (final m in porActividad(mapas)) if (m.fijado) m];
@@ -206,18 +285,28 @@ class _MapasScreenState extends State<MapasScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // Orden nuevo: el título y la frase ya están en la cabecera de la pantalla.
+        if (!orden) ...[
         const Text('Tus mapas', style: TextStyle(color: kInk, fontSize: 26, fontWeight: FontWeight.w900, letterSpacing: -0.5)),
         const SizedBox(height: 4),
         Text(
           mapas.isEmpty
-              ? 'Créalos en la web (Studio → Mapas) y aparecerán aquí.'
+              ? 'Crea uno desde un documento con la IA, o en la web (Studio → Mapas).'
               : '${mapas.length} ${mapas.length == 1 ? 'mapa' : 'mapas'}'
                   '${asignaturas > 0 ? ' en $asignaturas ${asignaturas == 1 ? 'asignatura' : 'asignaturas'}' : ''}'
-                  '. Aquí los miras y retocas; crearlos, estilos e IA, en la web.',
+                  '. Aquí los miras y retocas; los estilos y la edición completa, en la web.',
           style: const TextStyle(color: kMuted, fontSize: 13.5, height: 1.4),
         ),
+        const SizedBox(height: 14),
+        ],
+        BotonCrearConIa(
+          area: IaArea.mapas,
+          herramienta: HerramientaIa.mapa,
+          titulo: 'Crear con IA',
+          subtitulo: 'Elige un PDF, Word o PowerPoint y la IA lo convierte en un mapa.',
+          onAbrir: _crearConIa,
+        ),
         if (mapas.isNotEmpty) ...[
-          const SizedBox(height: 14),
           TextField(
             onChanged: (v) => setState(() => _buscar = v),
             decoration: InputDecoration(
@@ -239,7 +328,9 @@ class _MapasScreenState extends State<MapasScreen> {
                 : [_Caja(children: [for (final m in r) fila(m, conCarpeta: true)])];
           }(),
         ] else if (mapas.isNotEmpty) ...[
-          if (fijados.isNotEmpty) ...[
+          // Orden nuevo: la tira de fijados solo con la vista por carpetas. En «Recientes» los
+          // fijados ya van los primeros de la lista, y la tira los repetía.
+          if (fijados.isNotEmpty && !(orden && (!conCarpetas || _vista == _Vista.recientes))) ...[
             const SizedBox(height: 18),
             const SectionLabel('Fijados'),
             const SizedBox(height: 10),

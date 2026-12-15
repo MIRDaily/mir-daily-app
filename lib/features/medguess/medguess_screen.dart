@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/config/app_config.dart';
+import '../../core/diseno/medguess_alternativo.dart';
 import '../../core/models/medguess.dart';
 import '../../core/responsive/adaptive_modal.dart';
 import '../../core/responsive/breakpoints.dart';
@@ -41,17 +42,32 @@ const int _msVolteo = 360;
 const int _msEntreCasillas = 120;
 const int _msRevelado = _msEntreCasillas * (largoIntentoMedGuess - 1) + _msVolteo;
 
-class MedGuessScreen extends StatefulWidget {
+class MedGuessScreen extends StatelessWidget {
   /// Para los tests: si no se pasa, se usa la API real con la sesión de la app.
   final MedGuessApi? api;
 
   const MedGuessScreen({super.key, this.api});
 
   @override
-  State<MedGuessScreen> createState() => _MedGuessScreenState();
+  Widget build(BuildContext context) {
+    // Una variante puede traer la suya (hoy, solo la D · Seda: core/diseno/medguess_alternativo.dart).
+    // Sin ella, la de siempre.
+    final alternativa = MedGuessAlternativo.de(context);
+    if (alternativa != null) return alternativa(context, api);
+    return _MedGuessClasico(api: api);
+  }
 }
 
-class _MedGuessScreenState extends State<MedGuessScreen> {
+class _MedGuessClasico extends StatefulWidget {
+  final MedGuessApi? api;
+
+  const _MedGuessClasico({this.api});
+
+  @override
+  State<_MedGuessClasico> createState() => _MedGuessScreenState();
+}
+
+class _MedGuessScreenState extends State<_MedGuessClasico> {
   late final MedGuessController _c;
   final List<Timer> _timers = [];
 

@@ -44,6 +44,7 @@ class SettingsProvider extends ChangeNotifier {
   static const _kIntroMusic = 'settings.intro_music';
   static const _kBgMusic = 'settings.bg_music';
   static const _kBgMusicVolume = 'settings.bg_music_volume';
+  static const _kMusicAlbum = 'settings.music_album';
 
   /// Por defecto: flotante en tablet, clásica en móvil. Solo cuenta si el
   /// usuario no ha elegido nada todavía.
@@ -79,6 +80,12 @@ class SettingsProvider extends ChangeNotifier {
   double _backgroundMusicVolume = 0.35;
   double get backgroundMusicVolume => _backgroundMusicVolume;
 
+  /// Álbum que suena de fondo (id de `features/musica/catalogo_musica.dart`).
+  /// `null` = el usuario no ha elegido: suena el de fábrica del catálogo en
+  /// uso (en la variante Seda, sus propios temas; en las demás, la de siempre).
+  String? _musicAlbum;
+  String? get musicAlbum => _musicAlbum;
+
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
 
@@ -96,6 +103,12 @@ class SettingsProvider extends ChangeNotifier {
     }
     if (volumen != null && volumen != _backgroundMusicVolume) {
       _backgroundMusicVolume = volumen.clamp(0.0, 1.0);
+      notifyListeners();
+    }
+
+    final album = prefs.getString(_kMusicAlbum);
+    if (album != null && album != _musicAlbum) {
+      _musicAlbum = album;
       notifyListeners();
     }
 
@@ -149,6 +162,19 @@ class SettingsProvider extends ChangeNotifier {
     if (!persist) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_kBgMusicVolume, nuevo);
+  }
+
+  /// Pone un álbum en el tocadiscos. `null` vuelve al de fábrica.
+  Future<void> setMusicAlbum(String? id) async {
+    if (id == _musicAlbum) return;
+    _musicAlbum = id;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    if (id == null) {
+      await prefs.remove(_kMusicAlbum);
+    } else {
+      await prefs.setString(_kMusicAlbum, id);
+    }
   }
 
   Future<void> setPackOpeningStyle(PackOpeningStyle style) async {

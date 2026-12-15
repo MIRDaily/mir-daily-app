@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/diseno/orden_nuevo.dart';
+import '../../core/diseno/piezas_orden.dart';
 import '../../core/models/models.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/responsive/adaptive_grid.dart';
@@ -20,6 +22,7 @@ import '../../shared/widgets/misc_widgets.dart';
 import '../../shared/widgets/pressable.dart';
 import 'deck_detail_screen.dart';
 import 'deck_trash_screen.dart';
+import 'widgets/almacen_selector_mazos.dart';
 import 'widgets/construction_deck.dart';
 import 'widgets/deck_gradient.dart';
 import 'widgets/deck_reorder_sheet.dart';
@@ -35,9 +38,17 @@ class DecksScreen extends StatefulWidget {
 }
 
 class _DecksScreenState extends State<DecksScreen>
-    with AutomaticKeepAliveClientMixin {
+    with AutomaticKeepAliveClientMixin, SingleTickerProviderStateMixin {
   @override
   bool get wantKeepAlive => true;
+
+  /// Orden nuevo (core/diseno/orden_nuevo.dart): la galería aparece entera
+  /// de un fundido cuando llega, sin cascada. Si ya la había visto en esta
+  /// sesión, se pinta al instante y se refresca por detrás.
+  late final AnimationController _aparicion = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 240),
+  );
 
   List<Deck>? _decks;
   String? _error;
@@ -71,6 +82,14 @@ class _DecksScreenState extends State<DecksScreen>
   @override
   void initState() {
     super.initState();
+    // Aquí se crean, borran y renombran mazos y se quitan preguntas: lo que el selector de «guardar
+    // en un mazo» tiene en memoria se da por caducado al entrar y al salir.
+    AlmacenSelectorMazos.instancia.caducar();
+    if (OrdenNuevo.leer(context)) {
+      _decks = RecuerdoOrden.leer<List<Deck>>(context, 'mazos');
+      _loading = _decks == null;
+      if (_decks != null) _aparicion.value = 1;
+    }
     _restoreSort();
     _load();
   }
@@ -90,7 +109,9 @@ class _DecksScreenState extends State<DecksScreen>
 
   @override
   void dispose() {
+    AlmacenSelectorMazos.instancia.caducar();
     _entranceTimer?.cancel();
+    _aparicion.dispose();
     super.dispose();
   }
 
@@ -104,11 +125,17 @@ class _DecksScreenState extends State<DecksScreen>
     try {
       final decks = await context.read<ApiService>().getDecks();
       if (!mounted) return;
+      final nuevo = OrdenNuevo.leer(context);
+      if (nuevo) RecuerdoOrden.guardar(context, 'mazos', decks);
       setState(() {
         _decks = decks;
         _loading = false;
       });
-      _armEntrance();
+      if (nuevo) {
+        if (_aparicion.value == 0) _aparicion.forward();
+      } else {
+        _armEntrance();
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -189,6 +216,8 @@ class _DecksScreenState extends State<DecksScreen>
           content: Text('"${deck.name}" eliminado'),
           behavior: SnackBarBehavior.floating,
           backgroundColor: AppColors.textPrimary,
+          // Con botón, Flutter lo dejaría fijo en todas las pantallas hasta tocarlo.
+          persist: false,
           action: SnackBarAction(
             label: 'Deshacer',
             textColor: AppColors.primary,
@@ -417,13 +446,17 @@ class _DecksScreenState extends State<DecksScreen>
       backgroundColor: AppColors.background,
       // En dos paneles no hay `AppBar`: la flecha "atrás" va en la cabecera
       // de la lista y así se recupera todo ese alto para el contenido.
+      // Con la cabecera compacta (core/diseno/cabecera_compacta.dart), el título y sus dos botones
+      // van en la barra.
       appBar: twoPane
           ? null
-          : AppBar(
-              backgroundColor: AppColors.background,
-              surfaceTintColor: Colors.transparent,
-              elevation: 0,
-            ),
+          : cabeceraEnBarra(context)
+              ? barraOrden(titulo: 'Mazos', acciones: _accionesGaleria(context))
+              : AppBar(
+                  backgroundColor: AppColors.background,
+                  surfaceTintColor: Colors.transparent,
+                  elevation: 0,
+                ),
       // En dos paneles, "Nuevo mazo" vive en la cabecera de la lista (el FAB
       // chocaría con el de "Estudiar" del detalle y con la barra flotante).
       floatingActionButton: twoPane
@@ -495,7 +528,17 @@ class _DecksScreenState extends State<DecksScreen>
             const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
         slivers: [
           SliverToBoxAdapter(
-            child: Padding(
+            child: OrdenNuevo.de(context)
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
+                    child: CabeceraOrden(
+                      titulo: 'Mazos',
+                      frase: 'Tus preguntas guardadas, con repaso espaciado.',
+                      acciones: _accionesGaleria(context),
+                      enBarra: cabeceraEnBarra(context) && !context.usesTwoPane,
+                    ),
+                  )
+                : Padding(
               padding: const EdgeInsets.fromLTRB(20, 6, 20, 22),
               child: StickerHero(
                 badge: 'Dominio',
@@ -528,14 +571,49 @@ class _DecksScreenState extends State<DecksScreen>
               ),
             ),
           ),
-          ..._content(context, galleryStyle),
+          ...(OrdenNuevo.de(context)
+              ? _contentOrden(context, galleryStyle)
+              : _content(context, galleryStyle)),
           const SliverToBoxAdapter(child: SizedBox(height: 96)),
         ],
       ),
     );
   }
 
-  List<Widget> _content(BuildContext context, String galleryStyle) {
+  /// Los dos botones de la cabecera (ajustes y papelera), para el orden nuevo.
+  List<Widget> _accionesGaleria(BuildContext context) => [
+        InkIconButton(
+          icon: Icons.tune_rounded,
+          tooltip: 'Ajustes',
+          onTap: _openGallerySettings,
+        ),
+        InkIconButton(
+          icon: Icons.delete_outline_rounded,
+          tooltip: 'Papelera',
+          onTap: () async {
+            await Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const DeckTrashScreen()),
+            );
+            _load();
+          },
+        ),
+      ];
+
+  /// La galería en el orden nuevo: mientras carga, su sitio vacío (sin
+  /// tarjetas falsas que luego no coinciden); al llegar, todo de un fundido.
+  /// Sin la tarjeta de relleno «En construcción», que ocupaba sitio sin hacer
+  /// nada.
+  List<Widget> _contentOrden(BuildContext context, String galleryStyle) {
+    if (_loading) {
+      return const [SliverToBoxAdapter(child: EsperaOrden(alto: 360))];
+    }
+    return [
+      for (final s in _content(context, galleryStyle, sinRelleno: true))
+        SliverFadeTransition(opacity: _aparicion, sliver: s),
+    ];
+  }
+
+  List<Widget> _content(BuildContext context, String galleryStyle, {bool sinRelleno = false}) {
     // En tablet las tarjetas van en rejilla; en móvil, lista perezosa como
     // siempre (el `SliverList` no monta las que no se ven).
     final grid = context.isWide;
@@ -592,7 +670,8 @@ class _DecksScreenState extends State<DecksScreen>
 
     // Mismo criterio que la web: si el único mazo del sistema es el de
     // fallos, se reserva el hueco del siguiente con la tarjeta precintada.
-    final reservarHueco = sistema.any((d) => d.isAutoManaged) &&
+    final reservarHueco = !sinRelleno &&
+        sistema.any((d) => d.isAutoManaged) &&
         sistema.length < 2;
 
     // Índice continuo entre los dos grupos, para que la cascada de entrada no
@@ -741,6 +820,8 @@ class _DecksScreenState extends State<DecksScreen>
   }
 
   Widget _entrance(int index, Widget card) {
+    // Orden nuevo: la galería entera ya funde de una vez (ver [_aparicion]).
+    if (OrdenNuevo.de(context)) return card;
     return SlideFadeIn(
       delay: _entranceDone
           ? Duration.zero
@@ -1054,7 +1135,8 @@ class DeckGalleryCard extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               deck.name,
-              maxLines: 2,
+              // Orden nuevo: hasta tres líneas, para que un nombre largo se lea entero.
+              maxLines: OrdenNuevo.de(context) ? 3 : 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: kInk,
@@ -1067,6 +1149,11 @@ class DeckGalleryCard extends StatelessWidget {
             // tenga texto el mazo: si no, un mazo sin bio dejaba la barra de
             // Dominio pegada al título mientras que uno con bio la empujaba
             // más abajo — la misma pieza en un sitio distinto según el mazo.
+            // Orden nuevo: sin bio no se reserva nada, que en la lista se veía
+            // como un hueco en blanco dentro de la tarjeta.
+            if (OrdenNuevo.de(context) && (subtitle == null || subtitle.isEmpty))
+              const SizedBox(height: 2)
+            else
             ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 36),
               child: Padding(

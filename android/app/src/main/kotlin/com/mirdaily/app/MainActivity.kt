@@ -1,7 +1,14 @@
 package com.mirdaily.app
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
+import android.view.WindowManager
+import java.nio.ByteBuffer
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -23,6 +30,51 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Foto de un trozo de la ventana tal como se ve, vistas nativas incluidas. La usa la
+        // Academia de Electros al salir: su WebView va con composición híbrida, que Flutter no
+        // puede fotografiar ni fundir; con la foto encima, la transición de salida funde la foto.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.mirdaily.app/captura")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "ventana" || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val x = call.argument<Int>("x") ?: 0
+                val y = call.argument<Int>("y") ?: 0
+                val w = call.argument<Int>("w") ?: 0
+                val h = call.argument<Int>("h") ?: 0
+                if (w <= 0 || h <= 0) {
+                    result.success(null)
+                    return@setMethodCallHandler
+                }
+                val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                PixelCopy.request(window, Rect(x, y, x + w, y + h), bitmap, { estado ->
+                    if (estado == PixelCopy.SUCCESS) {
+                        val buffer = ByteBuffer.allocate(bitmap.byteCount)
+                        bitmap.copyPixelsToBuffer(buffer)
+                        bitmap.recycle()
+                        result.success(mapOf("w" to w, "h" to h, "px" to buffer.array()))
+                    } else {
+                        bitmap.recycle()
+                        result.success(null)
+                    }
+                }, Handler(Looper.getMainLooper()))
+            }
+        // Pantalla siempre encendida, para el modo examen (4 h 30 leyendo). Es un permiso de la ventana: al
+        // salir de la app deja de valer solo.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.mirdaily.app/pantalla")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "encendida") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                if (call.arguments == true) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                result.success(null)
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {

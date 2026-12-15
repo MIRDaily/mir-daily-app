@@ -1,19 +1,21 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/audio/background_music.dart';
 import '../../core/models/progreso_semana.dart';
 import '../../core/models/simulacro_a_medida.dart';
 import '../../core/models/tutoriales.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/providers/progress_provider.dart';
-import '../../core/providers/settings_provider.dart';
 import '../../core/responsive/adaptive_modal.dart';
 import '../../core/services/api_service.dart';
 import '../../core/theme/levels.dart';
 import '../../features/biblioteca/widgets/studio_card_art.dart';
+import '../../features/musica/musica_screen.dart';
 import '../../features/premium/widgets/panel_section.dart';
 import '../../features/profile/widgets/progress_section.dart';
 import '../../features/progress/widgets/anillo_nivel.dart';
@@ -22,13 +24,22 @@ import '../../features/resumenes/resumenes_logica.dart';
 import '../../features/resumenes/resumenes_screen.dart';
 import '../../features/simulacro/simulacro_a_medida_sheet.dart';
 import '../../features/tutorial/tutorial_ancla.dart';
+import '../../shared/sticker/sticker.dart' show kInk;
 import '../comun/acciones_versus.dart';
 import '../comun/ajustes.dart';
 import '../comun/destinos.dart';
 import '../comun/escaparate_premium.dart';
 import 'artes_seda.dart';
+import 'estilo_cabecera_seda.dart';
+import 'estilo_daily_seda.dart';
+import 'estilo_panel_seda.dart';
+import 'estilo_studio_seda.dart';
+import 'versus/estilo_versus_seda.dart';
 import 'ruta_seda.dart';
 import 'tema_seda.dart';
+import 'documento/arte_documento_seda.dart';
+import 'documento/documento_seda.dart';
+import 'perfil/carne_3d_seda.dart';
 
 // Las portadas de la variante D. El interior de cada herramienta es el de siempre; esto son las
 // puertas, con el mismo cuidado en todas: superficies blancas, una sola voz tipográfica y movimiento
@@ -54,20 +65,23 @@ class PortadaStudioSeda extends StatelessWidget {
       child: PaginaSeda(
         titulo: 'Studio',
         subtitulo: 'Elige qué estudiar.',
+        // En una tablet en horizontal, a lo ancho: las ocho herramientas caben en dos filas de cuatro.
+        anchoMaximo: tabletApaisadaSeda(context) ? kAnchoPaginaAnchaSeda : kAnchoPaginaSeda,
         hijos: [
           const TutorialAncla(nombre: anclaStudioSimulacro, child: _ParaTi()),
           const _ProgresoMes(),
           const _AvisoResumenes(),
+          const _DelDocumento(),
           const RotuloSeda('Herramientas'),
           LayoutBuilder(builder: (context, c) {
-            final columnas = c.maxWidth >= 620 ? 3 : 2;
+            final columnas = c.maxWidth >= 900 ? 4 : (c.maxWidth >= 620 ? 3 : 2);
             const hueco = 12.0;
             final ancho = (c.maxWidth - hueco * (columnas - 1)) / columnas;
             return Wrap(spacing: hueco, runSpacing: hueco, children: [
               for (final (i, h) in herramientasStudio.indexed)
                 SizedBox(
                   width: ancho,
-                  child: _Aparece(
+                  child: ApareceSeda(
                     orden: i,
                     child: h.ancla == null ? _Herramienta(h) : TutorialAncla(nombre: h.ancla!, child: _Herramienta(h)),
                   ),
@@ -110,7 +124,7 @@ class _ParaTi extends StatelessWidget {
         ),
         child: Stack(clipBehavior: Clip.none, children: [
           // Un halo del acento en la esquina, que respira despacio.
-          const Positioned(right: -60, top: -70, child: _Halo()),
+          const Positioned(right: -60, top: -70, child: HaloSeda()),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(punto != null ? 'PARA TI' : 'SIMULACRO',
                 style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: 1.6)),
@@ -140,14 +154,14 @@ class _ParaTi extends StatelessWidget {
   }
 }
 
-class _Halo extends StatefulWidget {
-  const _Halo();
+class HaloSeda extends StatefulWidget {
+  const HaloSeda({super.key});
 
   @override
-  State<_Halo> createState() => _HaloState();
+  State<HaloSeda> createState() => _HaloState();
 }
 
-class _HaloState extends State<_Halo> with SingleTickerProviderStateMixin {
+class _HaloState extends State<HaloSeda> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 5200));
 
   @override
@@ -276,7 +290,7 @@ class _AvisoResumenes extends StatefulWidget {
 }
 
 /// El aviso, corto: «4 párrafos por repasar» y «3 de repaso · 1 nuevo». Null si no hay nada.
-({String titulo, String detalle})? _avisoCorto(PrevisionResumenes p) {
+({String titulo, String detalle})? avisoResumenesCorto(PrevisionResumenes p) {
   if (p.pendientes <= 0) return null;
   final partes = [
     if (p.repasoAhora > 0) '${numeroEs(p.repasoAhora)} de repaso',
@@ -297,7 +311,7 @@ class _AvisoResumenesState extends State<_AvisoResumenes> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       try {
         final p = await context.read<ResumenesApi>().cargarPrevision();
-        if (mounted) setState(() => _aviso = _avisoCorto(p));
+        if (mounted) setState(() => _aviso = avisoResumenesCorto(p));
       } catch (_) {}
     });
   }
@@ -320,7 +334,7 @@ class _AvisoResumenesState extends State<_AvisoResumenes> {
                   child: SuperficieSeda(
                     padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
                     child: Row(children: [
-                      const _Latido(),
+                      const LatidoSeda(),
                       const SizedBox(width: 14),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -339,15 +353,63 @@ class _AvisoResumenesState extends State<_AvisoResumenes> {
   }
 }
 
-/// Un punto del acento que late despacio: «hay algo pendiente».
-class _Latido extends StatefulWidget {
-  const _Latido();
+/// «Sube un documento»: un documento, y luego mapa, flashcards o resumen (documento/documento_seda.dart).
+/// Solo si la IA está disponible para la cuenta.
+class _DelDocumento extends StatelessWidget {
+  const _DelDocumento();
+
+  static Widget _cara() => SuperficieSeda(
+        radio: 24,
+        padding: const EdgeInsets.fromLTRB(12, 12, 16, 12),
+        child: Row(children: [
+          Container(
+            width: 72,
+            height: 62,
+            decoration: BoxDecoration(color: kAcentoSuaveSeda, borderRadius: BorderRadius.circular(18)),
+            child: const ArteDocumentoSeda(),
+          ),
+          const SizedBox(width: 14),
+          const Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Sube un documento', style: TextStyle(color: kTintaSeda, fontSize: 15.5, fontWeight: FontWeight.w600, letterSpacing: -0.2)),
+              SizedBox(height: 2),
+              Text('Mapa, flashcards o resumen: tú eliges.', maxLines: 2, style: TextStyle(color: kGrisSeda, fontSize: 12.5, height: 1.3)),
+            ]),
+          ),
+          const SizedBox(width: 10),
+          Container(
+            width: 36,
+            height: 36,
+            decoration: const BoxDecoration(gradient: kDegradadoCoral, shape: BoxShape.circle),
+            child: const Icon(Icons.upload_rounded, color: Colors.white, size: 20),
+          ),
+        ]),
+      );
 
   @override
-  State<_Latido> createState() => _LatidoState();
+  Widget build(BuildContext context) => SiHayIaSeda(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Builder(
+            builder: (ctx) => Pulsable(
+              key: const ValueKey('d.documento'),
+              onTap: () => abrirEnSeda(ctx, const DocumentoSedaScreen(), desde: rectDe(ctx), vistaPrevia: _cara(), radio: 24),
+              child: _cara(),
+            ),
+          ),
+        ),
+      );
 }
 
-class _LatidoState extends State<_Latido> with SingleTickerProviderStateMixin {
+/// Un punto del acento que late despacio: «hay algo pendiente».
+class LatidoSeda extends StatefulWidget {
+  const LatidoSeda({super.key});
+
+  @override
+  State<LatidoSeda> createState() => _LatidoState();
+}
+
+class _LatidoState extends State<LatidoSeda> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))..repeat();
 
   @override
@@ -380,7 +442,7 @@ class _LatidoState extends State<_Latido> with SingleTickerProviderStateMixin {
 /// La ilustración animada de cada herramienta: las cuatro del Studio de siempre (los mazos que
 /// rotan, la flashcard que se voltea, el abanico del examen y el monitor del ECG) y las cuatro nuevas
 /// de la misma familia (`artes_seda.dart`).
-Widget _arteDe(String id, double lado) => switch (id) {
+Widget arteHerramientaSeda(String id, double lado) => switch (id) {
       'mazos' => DeckCardArt(size: lado),
       'flashcards' => FlashcardFlipArt(size: lado),
       'simulacros' => ExamSheetArt(size: lado),
@@ -417,7 +479,7 @@ class _CaraHerramienta extends StatelessWidget {
         child: SizedBox(
           height: 124,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            SizedBox(width: 52, height: 52, child: _arteDe(h.id, 52)),
+            SizedBox(width: 52, height: 52, child: arteHerramientaSeda(h.id, 52)),
             const Spacer(),
             Text(h.titulo,
                 maxLines: 1,
@@ -489,29 +551,43 @@ class _JuegoRapido extends StatelessWidget {
 }
 
 /// Entrada escalonada y suave (sube un poco y aparece).
-class _Aparece extends StatefulWidget {
-  const _Aparece({required this.orden, required this.child});
+class ApareceSeda extends StatefulWidget {
+  const ApareceSeda({super.key, required this.orden, required this.child});
 
   final int orden;
   final Widget child;
 
   @override
-  State<_Aparece> createState() => _ApareceState();
+  State<ApareceSeda> createState() => _ApareceState();
 }
 
-class _ApareceState extends State<_Aparece> with SingleTickerProviderStateMixin {
+class _ApareceState extends State<ApareceSeda> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 560));
 
+  /// Un Timer y no `Future.delayed`: se cancela si la tarjeta se desmonta antes de entrar.
+  Timer? _espera;
+
+  bool _decidido = false;
+
   @override
-  void initState() {
-    super.initState();
-    Future.delayed(Duration(milliseconds: 60 + widget.orden * 40), () {
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_decidido) return;
+    _decidido = true;
+    // Construida fuera de la vista (la tira precarga Studio): ya en su sitio, para que al deslizar
+    // hasta Studio las tarjetas lleguen enteras y no a medio aparecer.
+    if (!TickerMode.valuesOf(context).enabled) {
+      _c.value = 1;
+      return;
+    }
+    _espera = Timer(Duration(milliseconds: 60 + widget.orden * 40), () {
       if (mounted) _c.forward();
     });
   }
 
   @override
   void dispose() {
+    _espera?.cancel();
     _c.dispose();
     super.dispose();
   }
@@ -872,6 +948,7 @@ class PortadaPerfilSeda extends StatelessWidget {
 /// Los ajustes, con su nombre corto.
 String _tituloAjuste(EntradaAjuste e) => switch (e.id) {
       'rehacer' => 'Rehacer el perfil',
+      'musica' => 'Música',
       'musica_carga' => 'Música al abrir',
       'simular' => 'Simular metas',
       _ => e.titulo,
@@ -924,7 +1001,13 @@ class _PerfilSeda extends StatelessWidget {
     final progreso = context.watch<ProgressProvider?>()?.progress;
     final cifras = cifrasDe(vivo.heatmap);
     final grupos = porGrupo(entradasAjustes(context));
-    final musica = context.watch<SettingsProvider>().backgroundMusic;
+    // El disco puesto, para la fila de Música (y nada más: lo demás de la música no repinta el Perfil).
+    final disco = context.select<BackgroundMusic?, String?>((m) => m?.album.titulo);
+    final estiloStudio = context.watch<EstiloStudioSeda?>();
+    final estiloCabecera = context.watch<EstiloCabeceraSeda?>();
+    final estiloPanel = context.watch<EstiloPanelSeda?>();
+    final estiloDaily = context.watch<EstiloDailySeda?>();
+    final estiloVersus = context.watch<EstiloVersusSeda?>();
     final usuario = perfil?.username;
     final rango = progreso == null ? null : rankForLevel(progreso.level);
 
@@ -971,7 +1054,8 @@ class _PerfilSeda extends StatelessWidget {
             icono: Icons.badge_outlined,
             color: const Color(0xFF7D8A96),
             titulo: 'Tu carné',
-            onTap: () => _hoja(context, vivo, CarneUsuario(vivo: vivo)),
+            // El carné flotante en 3D (el mismo de todos los Perfil de la D); no existe hasta tocarlo.
+            onTap: () => abrirCarne3D(context, vivo),
           ),
           FilaSeda(
             key: const ValueKey('d.progreso'),
@@ -995,7 +1079,22 @@ class _PerfilSeda extends StatelessWidget {
         for (final g in grupos.entries) ...[
           RotuloSeda(g.key.titulo),
           GrupoSeda(filas: [
-            for (final e in g.value)
+            for (final e in g.value) ...[
+              // Solo en la D: la música se elige en el tocadiscos (el interruptor sigue en la fila).
+              if (e.id == 'musica')
+                Builder(
+                  builder: (ctx) => FilaSeda(
+                    key: const ValueKey('ajuste.musica'),
+                    icono: Icons.album_rounded,
+                    color: e.color,
+                    titulo: _tituloAjuste(e),
+                    detalle: (e.interruptor ?? false) ? (disco ?? 'Activada') : 'Apagada',
+                    interruptor: e.interruptor,
+                    alCambiar: e.alCambiar,
+                    onTap: () => abrirEnSeda(ctx, const MusicaScreen(), desde: rectDe(ctx), radio: 0),
+                  ),
+                )
+              else
               FilaSeda(
                 key: ValueKey('ajuste.${e.id}'),
                 icono: e.icono,
@@ -1007,12 +1106,69 @@ class _PerfilSeda extends StatelessWidget {
                 globo: e.globo,
                 onTap: e.alTocar,
               ),
+              // Solo en la D: cuál de los dos Studio se ve (el liso o el de pegatina), para compararlos.
+              if (e.id == 'navegacion' && estiloStudio != null)
+                FilaSeda(
+                  key: const ValueKey('ajuste.estilo_studio'),
+                  icono: Icons.style_outlined,
+                  color: kInk,
+                  titulo: 'Studio con pegatina',
+                  detalle: estiloStudio.pegatina ? 'Activado' : 'Apagado',
+                  interruptor: estiloStudio.pegatina,
+                  alCambiar: estiloStudio.ponerPegatina,
+                  onTap: () => estiloStudio.ponerPegatina(!estiloStudio.pegatina),
+                ),
+              // Y la cabecera de las herramientas de Studio: la flecha sola arriba y el título debajo,
+              // o la flecha, el título y las acciones juntos en la barra.
+              if (e.id == 'navegacion' && estiloCabecera != null)
+                FilaSeda(
+                  key: const ValueKey('ajuste.estilo_cabecera'),
+                  icono: Icons.vertical_align_top_rounded,
+                  color: kInk,
+                  titulo: 'Cabecera compacta',
+                  detalle: estiloCabecera.compacta ? 'Activado' : 'Apagado',
+                  interruptor: estiloCabecera.compacta,
+                  alCambiar: estiloCabecera.ponerCompacta,
+                  onTap: () => estiloCabecera.ponerCompacta(!estiloCabecera.compacta),
+                ),
+              // Y cuál de los dos Panel: el de siempre o el tablero.
+              if (e.id == 'navegacion' && estiloPanel != null)
+                FilaSeda(
+                  key: const ValueKey('ajuste.estilo_panel'),
+                  icono: Icons.space_dashboard_outlined,
+                  color: const Color(0xFF2A7FA8),
+                  titulo: 'Panel en tablero',
+                  detalle: estiloPanel.tablero ? 'Activado' : 'Apagado',
+                  interruptor: estiloPanel.tablero,
+                  alCambiar: estiloPanel.ponerTablero,
+                  onTap: () => estiloPanel.ponerTablero(!estiloPanel.tablero),
+                ),
+              // Y lo que sigue al sobre del daily: las cartas, el quiz y los resultados.
+              if (e.id == 'navegacion' && estiloDaily != null)
+                FilaSeda(
+                  key: const ValueKey('ajuste.estilo_daily'),
+                  icono: Icons.style_rounded,
+                  color: kAcentoOscuroSeda,
+                  titulo: 'Daily renovado',
+                  detalle: estiloDaily.renovado ? 'Activado' : 'Apagado',
+                  interruptor: estiloDaily.renovado,
+                  alCambiar: estiloDaily.ponerRenovado,
+                  onTap: () => estiloDaily.ponerRenovado(!estiloDaily.renovado),
+                ),
+              // Y Versus: la pestaña, la sala, la partida y el podio.
+              if (e.id == 'navegacion' && estiloVersus != null)
+                FilaSeda(
+                  key: const ValueKey('ajuste.estilo_versus'),
+                  icono: Icons.bolt_rounded,
+                  color: const Color(0xFFD9A93B),
+                  titulo: 'Versus renovado',
+                  detalle: estiloVersus.renovado ? 'Activado' : 'Apagado',
+                  interruptor: estiloVersus.renovado,
+                  alCambiar: estiloVersus.ponerRenovado,
+                  onTap: () => estiloVersus.ponerRenovado(!estiloVersus.renovado),
+                ),
+            ],
           ]),
-          if (g.key == GrupoAjuste.sonido && musica)
-            const Padding(
-              padding: EdgeInsets.only(top: 10),
-              child: SuperficieSeda(padding: EdgeInsets.fromLTRB(18, 14, 18, 6), radio: 18, child: VolumenMusica()),
-            ),
         ],
         const SizedBox(height: 26),
         GrupoSeda(filas: [

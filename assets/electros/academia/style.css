@@ -92,6 +92,13 @@ button{font-family:inherit;cursor:pointer}
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 .stage{flex:1;padding:20px 20px 0;overflow-y:auto}
+/* Lección a pantalla fija: la cabecera con los índices y el pie no se van nunca. */
+#app.con-leccion{height:100dvh;overflow:hidden}
+@media(min-width:520px){#app.con-leccion{height:min(880px,92vh)}}
+#app.con-leccion .lesson{height:100%;min-height:0}
+#app.con-leccion .lesson-head,#app.con-leccion .lesson-foot{flex:none}
+#app.con-leccion .stage{min-height:0;overscroll-behavior:contain;scrollbar-width:none}
+#app.con-leccion .stage::-webkit-scrollbar{display:none}
 .step-card{opacity:0;transform:translateX(var(--enter,24px));transition:opacity .32s var(--spring),transform .32s var(--spring)}
 .step-card.in-left{--enter:-24px}
 .step-card.shown{opacity:1;transform:none}
@@ -226,10 +233,10 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;bac
 
 /* ═══ MEDIDA (caliper / rate) ═══════════════════════════════════════ */
 .measure-holder{background:#fff;border:1px solid var(--stroke);border-radius:var(--r-card);padding:10px;overflow:hidden}
-.measure-read{display:flex;align-items:center;justify-content:space-between;gap:10px;
-  background:var(--surface);border-radius:12px;padding:11px 14px;font-size:15px;font-weight:600}
+.measure-read{display:flex;align-items:center;justify-content:space-between;gap:10px;height:46px;white-space:nowrap;
+  background:var(--surface);border-radius:12px;padding:0 14px;font-size:15px;font-weight:600}
 .measure-read b{color:var(--accent-dark);font-size:18px}
-.ms-tag{font-size:12px;font-weight:600;color:var(--muted)}
+.ms-tag{flex:none;width:10.5em;text-align:right;font-size:12px;font-weight:600;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ms-tag.ok{color:var(--ok)}
 .cal-line{stroke:var(--accent-dark);stroke-width:2;stroke-dasharray:5 4}
 .cal-line.move{stroke:var(--crit);stroke-dasharray:none}
@@ -307,6 +314,13 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;bac
 .dtree{--mc:var(--accent-dark);min-height:56px}
 .hud-slot:empty{display:none}
 .hud-slot{margin-bottom:10px}
+.foot-row{display:flex;gap:10px}
+.foot-row .btn-primary{flex:1;width:auto}
+.btn-sec{flex:none;display:flex;align-items:center;gap:5px;padding:0 16px 0 12px;border-radius:var(--r-btn);
+  border:1.5px solid var(--stroke);background:#fff;color:var(--text);font:600 14.5px Lexend,sans-serif;transition:opacity .2s,background .15s}
+.btn-sec .material-symbols-outlined{font-size:19px}
+.btn-sec:active{background:var(--surface)}
+.btn-sec:disabled{opacity:.38}
 .algo-ctrls{padding:8px 10px;border-radius:14px;background:#fff;border:1px solid var(--stroke);box-shadow:var(--shadow-sm)}
 .algo-ctrls .round-btn{width:40px;height:40px}
 .algo-ctrls .round-btn.ghost{background:#fff;border:1px solid var(--stroke);color:var(--accent-dark);box-shadow:none;width:40px;height:40px}
@@ -374,3 +388,333 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;bac
 .lad-head{stroke:rgba(184,122,111,.5);stroke-width:1.4}
 
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ═══ CORAZÓN VIVO (corazon.js) ═════════════════════════════════════ */
+.cz-svg{display:block;width:100%;max-width:270px;height:auto;margin:0 auto;overflow:visible}
+/* Grandes vasos: arterial rosado, venoso azulado, con la luz del corte y un brillo de volumen */
+.cz-arteria{fill:#EFC3B8;stroke:#BF8A7E;stroke-width:1.4;stroke-linejoin:round}
+.cz-luz-arteria{fill:#C9887A;stroke:#B07467;stroke-width:.8}
+.cz-vena{fill:#CFDAE8;stroke:#8EA2BD;stroke-width:1.4;stroke-linejoin:round}
+.cz-luz-vena{fill:#9DB0C9;stroke:#7F93AF;stroke-width:.8}
+.cz-brillo{fill:none;stroke:rgba(255,255,255,.65);stroke-width:2.4;stroke-linecap:round}
+.cz-mini{font:600 8px Lexend,sans-serif;fill:var(--light)}
+.cz-musculo{fill:#EFDCD5;stroke:#BFA196;stroke-width:1.6;stroke-linejoin:round}
+.cz-cavidad{fill:#FBF4F1;stroke:#D9C3BA;stroke-width:1.1;pointer-events:none}
+.cz-orificio{fill:#FBF4F1}
+.cz-anillo{fill:none;stroke:#B3A097;stroke-width:5;stroke-linecap:round}
+.cz-valva{stroke:#B3978C;stroke-width:2.8;stroke-linecap:round}
+.cz-cam{font:700 10px Lexend,sans-serif;fill:#B9A096;pointer-events:none}
+/* Repolarización: el color de reposo vuelve con un borde verde delante */
+.cz-rec{fill:none;stroke:#EFDCD5;stroke-width:0}
+.cz-rec-frente{fill:none;stroke:#9CC29A;stroke-width:0}
+.cz-rec-c{fill:#EFDCD5}
+.cz-rec-frente-c{fill:#9CC29A}
+.cz-via{fill:none;stroke:#D2B9AE;stroke-width:2.4;stroke-linecap:round}
+.cz-red,.cz-via-bachmann,.cz-via-internodal{stroke-width:1.6;stroke-dasharray:3 3}
+.cz-luz{fill:none;stroke:#E2AE2E;stroke-width:3.2;stroke-linecap:round;opacity:0}
+.cz-chispa{fill:#fff;stroke:#D19A1C;stroke-width:2;filter:drop-shadow(0 0 4px rgba(226,174,46,.95));transition:opacity .12s}
+.cz-nodo{fill:#D9BFB5;stroke:#fff;stroke-width:1.6;transition:fill .2s}
+.cz-nodo.dispara{fill:#E2AE2E;filter:drop-shadow(0 0 6px rgba(226,174,46,.95))}
+.cz-nodo.retiene{fill:#D19A1C;animation:cz-retiene .45s ease-in-out infinite alternate}
+@keyframes cz-retiene{from{filter:drop-shadow(0 0 1px rgba(209,154,28,.6))}to{filter:drop-shadow(0 0 8px rgba(209,154,28,1))}}
+.cz-nodo.apagado{fill:#8F8884;filter:none;animation:none}
+.cz-foco{fill:#C45B4E;stroke:#fff;stroke-width:1.6;opacity:0;transition:opacity .3s}
+.cz-foco.dispara{filter:drop-shadow(0 0 6px rgba(196,91,78,.95))}
+.cz-r{font:700 9px Lexend,sans-serif;fill:#9A6A1E;opacity:0;transition:opacity .25s;pointer-events:none;paint-order:stroke;stroke:#fff;stroke-width:3px}
+.cz-r.on{opacity:1}
+.cz-hit{fill:transparent;stroke:none;cursor:pointer;transition:fill .2s}
+.cz-hit-via{fill:none;stroke:transparent;stroke-width:16;stroke-linecap:round}
+.cz-hit.correct{fill:rgba(139,168,136,.5)}
+.cz-hit-via.correct{fill:none;stroke:rgba(139,168,136,.6)}
+.cz-hit.wrong{fill:rgba(196,91,78,.3)}
+.cz-hit-via.wrong{fill:none;stroke:rgba(196,91,78,.4)}
+
+/* Primer paso: corazón que late + ECG y contracción a la par */
+.latido-vis{display:flex;flex-direction:column;gap:8px;padding:10px}
+.lv-corazon .cz-svg{max-width:210px}
+.lv-chips{display:flex;gap:8px;justify-content:center}
+.lv-chip{display:flex;align-items:center;gap:5px;border:1.5px solid var(--stroke);border-radius:99px;padding:5px 11px 5px 8px;
+  font-size:12px;font-weight:600;color:var(--light);transition:.2s;background:#fff}
+.lv-chip .material-symbols-outlined{font-size:16px}
+.lv-chip{white-space:nowrap}
+.lv-e.on{border-color:#E2AE2E;color:#9A6A1E;background:#FFF6DF}
+.lv-m.on{border-color:var(--accent-dark);color:var(--accent-dark);background:#FBEDEA}
+.lv-trazos{position:relative;height:104px}
+.lv-trazos canvas{position:absolute;inset:0;width:100%;height:100%}
+
+/* Viaje del impulso: el rótulo bajo el corazón y la velocidad del tramo */
+.cz-stage .heart-holder .cz-svg{max-width:200px}
+.cz-stage .phase-tag{position:static;margin-top:6px;height:52px;flex-direction:column;align-items:stretch;justify-content:center;gap:2px;padding:6px 12px}
+.pt-fila{display:flex;align-items:center;justify-content:space-between;gap:8px;white-space:nowrap}
+.pt-fila b{font-size:13px;overflow:hidden;text-overflow:ellipsis}
+.pt-txt{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pt-vel{display:flex;align-items:center;justify-content:flex-start;gap:3px;width:92px;font-size:11px;color:var(--muted);opacity:0;transition:opacity .2s;flex:none}
+.pt-vel i{font-style:normal;font-weight:600}
+.pt-vel .material-symbols-outlined{font-size:14px}
+.pt-vel.on{opacity:1}
+.pt-vel.lento{color:#9A6A1E}
+.pt-vel.rapido{color:#3F6E9E}
+
+/* Ejercicio de tocar sobre el corazón vivo */
+.cz-holder .cz-svg{max-width:236px}
+
+/* Apaga el marcapasos */
+.mp-stage{display:grid;grid-template-columns:1.15fr 1fr;align-items:center;gap:6px}
+.mp-corazon .cz-svg{max-width:172px}
+.mp-lectura{display:flex;flex-direction:column;gap:5px;padding-right:4px}
+.mp-lpm{display:flex;align-items:baseline;gap:4px;color:var(--text)}
+.mp-lpm b{font-size:38px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums;display:inline-block;min-width:2.3ch}
+.mp-lpm b.late{animation:mp-late .35s ease-out}
+@keyframes mp-late{0%{transform:scale(1.14);color:var(--crit)}100%{transform:scale(1)}}
+.mp-lpm span{font-size:13px;color:var(--muted);font-weight:600}
+.mp-ritmo{font-size:13px;font-weight:700;color:var(--accent-dark);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mp-rasgo{font-size:12px;color:var(--muted)}
+.mp-rasgo b{color:var(--ok)}
+.mp-rasgo b.no{color:var(--crit)}
+.mp-monitor{height:92px}
+.mp-deriv,.tira-deriv{position:absolute;top:6px;left:8px;font:700 11px Lexend,sans-serif;color:var(--accent-dark)}
+.mp-escalera{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.mp-fila{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:6px;text-align:center;
+  background:#fff;border:1.5px solid var(--stroke);border-radius:14px;padding:9px 4px 8px;transition:.2s}
+.mp-fila .mp-punto{position:absolute;top:-1.5px;left:28%;right:28%;width:auto;height:4px;border-radius:0 0 4px 4px;background:transparent}
+.mp-fila.manda{border-color:var(--accent);background:#FFF7F4}
+.mp-fila.apagada{opacity:.55}
+.mp-punto{width:12px;height:12px;border-radius:50%;background:var(--surface-2);flex:none}
+.mp-fila.manda .mp-punto{background:var(--accent-dark)}
+.mp-punto.late{animation:mp-punto .5s ease-out}
+@keyframes mp-punto{0%{transform:scaleX(1.7);background:var(--crit)}100%{transform:scaleX(1)}}
+.mp-txt{display:flex;flex-direction:column;gap:1px}
+.mp-txt b{font-size:12.5px;line-height:1.2}
+.mp-txt small{font-size:11.5px;color:var(--muted)}
+.mp-btn{display:flex;align-items:center;gap:3px;border:none;border-radius:99px;padding:6px 10px 6px 7px;font:600 11.5px Lexend,sans-serif;
+  background:var(--crit);color:#fff;transition:.2s}
+.mp-btn .material-symbols-outlined{font-size:16px}
+.mp-btn:disabled{background:var(--surface-2);color:var(--light)}
+.mp-btn.off{background:#8F8884;color:#fff}
+.mp-ultimo{font-size:11px;color:var(--light);font-style:italic;line-height:1.2;padding:5px 0}
+.mp-estado{display:flex;align-items:center;gap:10px;height:56px;padding:0 6px 0 12px;border-radius:14px;
+  background:var(--surface);border:1.5px solid transparent;transition:background .25s,border-color .25s}
+.mp-estado p{flex:1;height:2.7em;display:flex;align-items:center;font-size:12.8px;line-height:1.35;color:var(--text);overflow:hidden}
+.mp-estado>.material-symbols-outlined{font-size:20px;color:var(--muted);flex:none}
+.mp-estado.ok{background:rgba(139,168,136,.13);border-color:rgba(139,168,136,.45)}
+.mp-estado.ok>.material-symbols-outlined{color:var(--ok)}
+.mp-estado.pausa{background:rgba(201,162,74,.12);border-color:rgba(201,162,74,.45)}
+.mp-estado.pausa>.material-symbols-outlined{color:var(--warn)}
+.mp-reset{flex:none;width:38px;height:38px;border-radius:50%;border:1.5px solid var(--stroke);background:#fff;color:var(--accent-dark);
+  display:flex;align-items:center;justify-content:center;transition:opacity .2s}
+.mp-reset:disabled{opacity:.35}
+
+/* Tira de ritmo en las preguntas */
+.tira-holder{position:relative;padding:6px}
+
+/* ═══ CORAZÓN EN LIENZO (corazon2.js) ═══════════════════════════════ */
+.cl-marco{position:relative}
+.cl-lienzo{display:block;width:100%;height:auto}
+.cl-toques{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.cl-toques .cz-hit{pointer-events:all}
+.cl-estilos{position:absolute;top:2px;left:2px;z-index:2;display:flex;gap:5px;padding:4px 6px;border-radius:99px;
+  background:rgba(255,255,255,.9);border:1px solid var(--stroke);box-shadow:0 2px 6px rgba(0,0,0,.06)}
+.cl-estilos button{width:15px;height:15px;border-radius:50%;border:none;padding:0;cursor:pointer;
+  box-shadow:0 0 0 1px rgba(0,0,0,.18);transition:box-shadow .15s,transform .15s}
+.cl-estilos button.on{box-shadow:0 0 0 2px #fff,0 0 0 3.5px var(--accent-dark);transform:scale(1.05)}
+.cl-e-tejido{background:radial-gradient(circle at 35% 35%,#F6CFC6,#D9897B)}
+.cl-e-neon{background:radial-gradient(circle at 50% 50%,#7EF9FF 0 22%,#2F7BFF 23% 45%,#0D141C 46%)}
+.cl-e-pegatina{background:#F6C4B8;outline:1.8px solid #2C3E50;outline-offset:-3px}
+
+/* ═══ TRAMO 2 (tramo2.js) ═══════════════════════════════════════════ */
+/* Tira con las marcas de cada paso del método */
+.metodo,.lec{padding:8px;display:flex;flex-direction:column;gap:8px}
+.lm-svg{border-radius:10px}
+.lm-capa{opacity:0;transition:opacity .35s ease}
+.lm-capa.on{opacity:1}
+.lm-anillo{fill:none;stroke:#D19A1C;stroke-width:1.8}
+.lm-rr{stroke:#B87A6F;stroke-width:1.4}
+.lm-tic{stroke:#B87A6F;stroke-width:1.4}
+.lm-banda{fill:rgba(111,156,203,.14)}
+.lm-cuadro{fill:none;stroke:#4F86C6;stroke-width:1.2}
+.lm-ejes rect{fill:#fff;stroke:#E7E1DB}
+.lm-ejes text{font:700 9px Lexend,sans-serif;fill:#6FA06C}
+.lm-ejes path{fill:none;stroke:#241c1a;stroke-width:1.4}
+.lm-cota{fill:none;stroke:#4F86C6;stroke-width:1.3}
+.lm-cota.mal{stroke:#C45B4E}
+.lm-st{fill:rgba(139,168,136,.28)}
+.lm-t{fill:rgba(139,168,136,.18);stroke:#6FA06C;stroke-width:1.5}
+.lm-txt{font:700 9px Lexend,sans-serif;fill:#3F6E9E;paint-order:stroke;stroke:#FFF7F4;stroke-width:3px}
+.lm-txt.mal{fill:#C45B4E}
+.lm-der{font:700 10px Lexend,sans-serif;fill:var(--accent-dark)}
+/* Los cinco pasos, numerados y unidos */
+.met-pasos{display:flex;align-items:center;justify-content:center;gap:0}
+.met-pasos i{width:18px;height:2px;background:var(--surface-2)}
+.met-paso{width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;
+  font:700 11.5px Lexend,sans-serif;color:var(--light);background:var(--surface);border:1.5px solid var(--stroke);transition:.25s}
+.met-paso.hecho{background:#EEF4EC;border-color:#B9D0B6;color:#6FA06C}
+.met-paso.on{background:var(--accent-dark);border-color:var(--accent-dark);color:#fff;transform:scale(1.08)}
+.met-txt{height:20px;font-size:12.8px;color:var(--text);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.met-txt b{color:var(--accent-dark)}
+/* Léelo tú */
+.lec-panel{display:flex;flex-direction:column;gap:8px;background:var(--surface);border-radius:14px;padding:10px 12px;height:128px}
+.lec-q{font-size:13.5px;line-height:1.35;height:2.7em;color:var(--text)}
+.lec-q b{color:var(--accent-dark)}
+.lec-ops{display:flex;gap:8px;height:40px}
+.lec-op{flex:1;border:1.5px solid var(--stroke);background:#fff;border-radius:11px;font:600 12.5px Lexend,sans-serif;color:var(--text);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px;transition:.18s}
+.lec-op:active{background:var(--surface-2)}
+.lec-op.ok{border-color:var(--ok);background:rgba(139,168,136,.15);color:#3f5a3d}
+.lec-op.mal{border-color:var(--crit);background:rgba(196,91,78,.08);opacity:.65;animation:shake .4s}
+.lec-pista{height:16px;font-size:12px;color:var(--warn);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lec-resumen{display:flex;flex-wrap:wrap;gap:5px;align-content:flex-start}
+.lec-resumen span{font:600 11.5px Lexend,sans-serif;color:#3f5a3d;background:#fff;border:1px solid rgba(139,168,136,.5);border-radius:99px;padding:3px 9px}
+.lec-ops{overflow:visible}
+.lec-panel.fin{background:rgba(139,168,136,.14);border:1px solid rgba(139,168,136,.45)}
+/* El vector y sus seis miradas */
+.proy{padding:6px}
+.proy-c{display:block;width:100%;height:190px}
+/* Complejos de varias derivaciones */
+.compl{display:flex;gap:6px;padding:8px}
+.compl-d{flex:1;display:flex;flex-direction:column;gap:2px;background:#FFF7F4;border-radius:10px;padding:5px 6px}
+.compl-d span{font:700 11px Lexend,sans-serif;color:var(--accent-dark)}
+.compl-d svg{display:block;width:100%;height:auto}
+.compl-d path,.eje-d path{fill:none;stroke:#241c1a;stroke-width:1.7;stroke-linejoin:round}
+.compl-base{stroke:rgba(212,151,140,.45);stroke-width:1}
+/* La cara inferior */
+.cara{padding:8px}
+.cara-corazon{fill:#EDB7AB;stroke:#A2685B;stroke-width:2.4}
+.cara-inf{fill:#4F86C6;opacity:.8}
+.cara-vaso{fill:#E9A89B;stroke:#A9665A;stroke-width:2.2}
+.cara-vena{fill:#C6D3E7;stroke:#7B90B2;stroke-width:2.2}
+.cara-surco{fill:none;stroke:rgba(162,104,91,.55);stroke-width:2.2}
+.cara-guia{stroke:#3F6E9E;stroke-width:1.2}
+.cara-diafragma{fill:none;stroke:#B9A79F;stroke-width:3;stroke-linecap:round}
+.cara-txt{font:700 10px Lexend,sans-serif;fill:#3F6E9E}
+.cara-txt.suave{fill:#A8A4A0;font-weight:600}
+/* El eje */
+.eje-caja{display:flex;flex-direction:column;gap:8px;background:#fff;border:1px solid var(--stroke);border-radius:var(--r-card);padding:8px}
+.eje-rueda{display:block;width:100%;max-width:240px;margin:0 auto;touch-action:none;cursor:grab}
+.eje-sec{opacity:.22;transition:opacity .25s}
+.eje-sec.normal{fill:#8BA888}.eje-sec.izq{fill:#4F86C6}.eje-sec.dcha{fill:#C9A24A}.eje-sec.extremo{fill:#C45B4E}
+.eje-rueda.logrado .eje-sec.izq{opacity:.45}
+.eje-borde{fill:none;stroke:#E0D3CD;stroke-width:1.2}
+.eje-der{stroke:rgba(125,138,150,.45);stroke-width:1;stroke-dasharray:3 3}
+.eje-der.iso{stroke:#D19A1C;stroke-width:2;stroke-dasharray:none}
+.eje-lbl{font:700 10.5px Lexend,sans-serif;fill:#7D8A96;text-anchor:middle;dominant-baseline:middle}
+.eje-lbl.iso{fill:#9A6A1E}
+.eje-flecha{stroke:#B87A6F;stroke-width:4;stroke-linecap:round}
+.eje-punta{fill:#B87A6F}
+.eje-asa{fill:rgba(184,122,111,.18);stroke:#B87A6F;stroke-width:1.5}
+.eje-centro{fill:#2C3E50}
+.eje-derivs{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.eje-d{display:flex;flex-direction:column;background:#FFF7F4;border-radius:9px;padding:3px 5px;border:1.5px solid transparent;transition:border-color .2s}
+.eje-d span{font:700 10px Lexend,sans-serif;color:var(--accent-dark)}
+.eje-d svg{display:block;width:100%;height:auto}
+.eje-d.iso{border-color:#E2B84F}
+.eje-lectura{display:flex;align-items:center;gap:10px;height:42px;padding:0 14px;background:var(--surface);border-radius:12px;white-space:nowrap}
+.eje-lectura b{font-size:18px;color:var(--text);width:3.2em;font-variant-numeric:tabular-nums}
+.eje-t{font-size:13px;font-weight:700;flex:1;overflow:hidden;text-overflow:ellipsis}
+.eje-t.normal{color:#6FA06C}.eje-t.izq{color:#3F6E9E}.eje-t.dcha{color:#9A6A1E}.eje-t.extremo{color:var(--crit)}
+.eje-iso{font-size:11.5px;color:#9A6A1E}
+
+/* ═══ TRAMO 3 (tramo3.js, doce.js) ══════════════════════════════════ */
+.t3-tira{position:relative;border-radius:10px;overflow:hidden}
+.t3-tira>.strip-svg{display:block}
+.t3-capa{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.t3-banda{fill:rgba(111,156,203,.16)}
+.t3-cota{fill:none;stroke:#3F6E9E;stroke-width:1.4}
+.t3-cota.pr{stroke:#C45B4E}
+.t3-txt{font:700 9.5px Lexend,sans-serif;fill:#3F6E9E;paint-order:stroke;stroke:#FFF7F4;stroke-width:3px}
+.t3-txt.pr{fill:#C45B4E;font-size:8.5px}
+/* QRS estrecho frente a ancho */
+.t3-qrs{display:flex;flex-direction:column;gap:8px;padding:8px}
+.t3-fila{display:flex;flex-direction:column;gap:3px;opacity:.55;transition:opacity .35s}
+.t3-fila.on{opacity:1}
+.t3-nombre{font:700 11.5px Lexend,sans-serif;color:var(--accent-dark);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t3-fila .t3-capa{opacity:0;transition:opacity .35s}
+.t3-fila.on .t3-capa{opacity:1}
+/* Bloqueos */
+.t3-bloq{display:flex;flex-direction:column;gap:8px;padding:8px}
+.t3-pestanas{display:flex;gap:5px}
+.t3-pestanas span{flex:1;text-align:center;font:600 11px Lexend,sans-serif;color:var(--light);background:var(--surface);border-radius:99px;padding:4px 0;transition:.25s;white-space:nowrap}
+.t3-pestanas span.on{background:var(--accent-dark);color:#fff}
+.t3-pila{position:relative;aspect-ratio:320/104}
+.t3-tira.apilada{position:absolute;inset:0;opacity:0;transition:opacity .4s}
+.t3-tira.apilada.on{opacity:1}
+.t3-p{fill:none;stroke:#D19A1C;stroke-width:1.8}
+.t3-p.bloq{stroke:#C45B4E}
+.t3-p.libre{stroke:#D19A1C}
+.t3-q{fill:none;stroke:#4F86C6;stroke-width:1.8}
+.t3-x{font:700 11px Lexend,sans-serif;fill:#C45B4E;text-anchor:middle}
+.t3-pie{height:20px;font-size:12.8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t3-pie b{color:var(--accent-dark)}
+/* Caras del infarto */
+.t3-caras{display:flex;flex-direction:column;gap:8px;padding:8px}
+.t3-cabeza{display:flex;align-items:center;gap:14px;height:92px}
+.t3-diana{width:92px;height:92px;flex:none}
+.t3-pared{fill:#F3E7E2;stroke:#fff;stroke-width:2;transition:fill .3s}
+.t3-pared.on{fill:#C45B4E}
+.t3-nucleo{fill:#fff;stroke:#E7E1DB}
+.t3-vi{font:700 9px Lexend,sans-serif;fill:#7D8A96;text-anchor:middle}
+.t3-cara-txt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.t3-cara-txt b{font-size:16px;color:var(--text)}
+.t3-cara-txt span{font-size:13px;font-weight:600;color:#C45B4E;white-space:nowrap}
+.t3-cara-txt small{font-size:12px;color:var(--muted);white-space:nowrap}
+/* ECG de 12 */
+.p12{border-radius:10px}
+.p12-fondo{fill:#FFF7F4;stroke:transparent;stroke-width:1.6;transition:fill .3s,stroke .3s}
+.p12-base{stroke:rgba(212,151,140,.4);stroke-width:.8}
+.p12-traza{fill:none;stroke:#241c1a;stroke-width:1.7;stroke-linejoin:round}
+.p12-lbl{font:700 8.5px Lexend,sans-serif;fill:#B87A6F}
+.p12-celda.marca .p12-fondo{fill:#FCE3DE;stroke:#C45B4E}
+.p12-celda.espejo .p12-fondo{fill:#E8F0F9;stroke:#7CA3C9}
+.t3-doce{padding:6px}
+.compl-d.marca{background:#FCE3DE;outline:1.6px solid #C45B4E;outline-offset:-1.6px}
+/* Varias tiras con nombre */
+.t3-tiras{display:flex;flex-direction:column;gap:6px;padding:6px}
+.t3-tira-n{position:relative}
+.t3-tira-n span{position:absolute;top:5px;left:8px;font:700 11px Lexend,sans-serif;color:var(--accent-dark);background:rgba(255,247,244,.9);padding:0 4px;border-radius:4px}
+/* Las tres preguntas */
+.t3-arbol{display:flex;flex-direction:column;align-items:stretch;gap:0;padding:10px}
+.t3-nodo{display:flex;align-items:center;gap:10px;height:52px;padding:0 12px;border-radius:12px;background:var(--surface);border:1.5px solid transparent;transition:.3s}
+.t3-nodo b{width:24px;height:24px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:12px;background:#fff;color:var(--light);border:1.5px solid var(--stroke);transition:.3s}
+.t3-nodo div{display:flex;flex-direction:column;min-width:0}
+.t3-nodo span{font-size:13.5px;font-weight:600;color:var(--text);white-space:nowrap}
+.t3-nodo small{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t3-nodo.on{background:#FBEDEA;border-color:var(--accent)}
+.t3-nodo.on b{background:var(--accent-dark);border-color:var(--accent-dark);color:#fff}
+.t3-nodo.hecho b{background:#EEF4EC;border-color:#B9D0B6;color:#6FA06C}
+.t3-flecha{display:block;width:2px;height:12px;margin-left:23px;background:var(--surface-2)}
+
+/* ═══ CORAZÓN CON CORONARIAS (coronarias.js) ════════════════════════ */
+.cc-marco{position:relative;width:100%;aspect-ratio:200/220;perspective:700px}
+.cc-giro{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .7s cubic-bezier(.45,.05,.25,1)}
+.cc-giro.girado{transform:rotateY(180deg)}
+.cc-giro.sin-trans{transition:none}
+.cc-cara{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.cc-detras{transform:rotateY(180deg)}
+.cc-svg{display:block;width:100%;height:100%;overflow:visible}
+.cc-silueta{stroke:#A2685B;stroke-width:1.6}
+.cc-aur{fill:#E9B3A6;stroke:#A2685B;stroke-width:1.2;opacity:.95}
+.cc-arteria-gr{fill:#E39A8C;stroke:#A2685B;stroke-width:1.3}
+.cc-pulmonar{fill:#B9C8E2;stroke:#7B90B2;stroke-width:1.3}
+.cc-vena{fill:#C6D3E7;stroke:#7B90B2;stroke-width:1.3}
+.cc-venita{fill:none;stroke:#7B90B2;stroke-width:1.4;stroke-linecap:round;opacity:.7}
+.cc-seno{fill:none;stroke:#7B90B2;stroke-width:3;stroke-linecap:round;opacity:.6}
+.cc-septal{fill:none;stroke:#C0392B;stroke-width:1.1;stroke-linecap:round;opacity:.7}
+.cc-art-borde{fill:none;stroke:#7E2A20;stroke-width:4.4;stroke-linecap:round;stroke-linejoin:round;transition:opacity .3s}
+.cc-art{fill:none;stroke:#D8463A;stroke-width:2.7;stroke-linecap:round;stroke-linejoin:round;transition:opacity .3s,stroke .3s}
+.cc-art-gris{fill:none;stroke:#9C9590;stroke-width:2.9;stroke-linecap:round;transition:stroke-dashoffset .6s ease}
+.cc-gota{fill:#FFE3DD;transition:opacity .2s}
+.cc-svg.foco .cc-art:not(.sola),.cc-svg.foco .cc-art-borde{opacity:.35}
+.cc-svg.foco .cc-art.sola{stroke:#E5331F}
+.cc-zona{fill:transparent;transition:fill .5s}
+.cc-zona.riego{fill:rgba(216,70,58,.26)}
+.cc-zona.infarto{fill:rgba(74,38,58,.55);animation:cc-isquemia 1.6s ease-in-out infinite alternate}
+@keyframes cc-isquemia{from{fill:rgba(74,38,58,.45)}to{fill:rgba(96,40,64,.68)}}
+.cc-trombo{transition:opacity .3s}
+.cc-trombo-n{fill:#3B1A1A;stroke:#fff;stroke-width:1.2}
+.cc-trombo-halo{fill:rgba(196,91,78,.35);animation:cc-halo 1s ease-in-out infinite alternate}
+@keyframes cc-halo{from{r:5}to{r:9}}
+.cc-vista{font:600 8px Lexend,sans-serif;fill:#A8A4A0;text-anchor:middle}
+.t3-cc{width:132px;flex:none}
+.t3-caras .t3-cabeza{height:150px}
+.ter-fila{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:center}
+.ter-fila .scene-holder{padding:4px}
+.ter-cc{background:#fff;border:1px solid var(--stroke);border-radius:var(--r-card);padding:6px}
