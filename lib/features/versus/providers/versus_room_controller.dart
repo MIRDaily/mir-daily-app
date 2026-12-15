@@ -502,6 +502,7 @@ class VersusRoomController extends ChangeNotifier with WidgetsBindingObserver {
     String mode = VersusMode.classic,
     int lives = 1,
   }) {
+    _startedMode = mode;
     return api.startGame(
       pin,
       subjectIds: subjectIds,
@@ -511,6 +512,17 @@ class VersusRoomController extends ChangeNotifier with WidgetsBindingObserver {
       lives: lives,
     );
   }
+
+  /// El modo que ha mandado ESTE móvil en `/start`, si es el anfitrión.
+  String? _startedMode;
+
+  /// Con qué modo arranca la partida, para elegir la presentación previa.
+  ///
+  /// Hace falta en el primer fotograma de la cuenta atrás, cuando la sala aún
+  /// puede decir 'classic' por defecto (el modo no viaja en los eventos de
+  /// fase y el refresco llega después). Por eso manda lo que se sabe de
+  /// primera mano: lo que mandó el anfitrión, o lo que anunció en el lobby.
+  String get startingMode => _startedMode ?? lobbyDraft?.mode ?? room?.mode ?? VersusMode.classic;
 
   // ==========================
   // Borrador del lobby

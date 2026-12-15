@@ -27,6 +27,11 @@ class AppConfig {
 
   static String avatarUrl(int id) => '$avatarBaseUrl$id.webp';
 
+  /// Temas de los álbumes de música (bucket público `musica` de Supabase).
+  /// Se descargan solo al poner su álbum; ver `features/musica/`.
+  static const String musicaBaseUrl =
+      'https://piodbnhiwgntpjxbqqlw.supabase.co/storage/v1/object/public/musica/';
+
   static const List<int> avatarCatalog = [
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 //
   ];

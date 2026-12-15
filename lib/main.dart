@@ -28,6 +28,7 @@ import 'core/services/creditos_ia_service.dart';
 import 'core/services/notification_service.dart';
 import 'core/services/reportes_api.dart';
 import 'core/services/tutoriales_api.dart';
+import 'features/musica/almacen_musica.dart';
 import 'features/resumenes/resumenes_api.dart';
 import 'features/resumenes/resumenes_ia.dart';
 import 'features/focus/providers/focus_provider.dart';
@@ -215,11 +216,18 @@ class MIRDailyApp extends StatelessWidget {
         ),
         ChangeNotifierProvider(create: (_) => SettingsProvider()),
         ChangeNotifierProvider(create: (_) => SavedQuestionsProvider()),
-        // MOCKUP de música de fondo. Ver `core/audio/background_music.dart`.
-        // Se declara después de SettingsProvider porque lee de él el volumen y
-        // el interruptor. No arranca sola: la enciende la entrada a la app.
+        // Pistas descargadas y ruidos de la música de fondo. No toca disco ni
+        // red hasta que se pone un álbum (ver `features/musica/`).
+        ChangeNotifierProvider(create: (_) => AlmacenMusica()),
+        // Música de fondo. Ver `core/audio/background_music.dart`.
+        // Se declara después de SettingsProvider porque lee de él el volumen,
+        // el álbum y el interruptor. No arranca sola: la enciende la entrada a
+        // la app.
         ChangeNotifierProvider(
-          create: (ctx) => BackgroundMusic(ctx.read<SettingsProvider>()),
+          create: (ctx) => BackgroundMusic(
+            ctx.read<SettingsProvider>(),
+            almacen: ctx.read<AlmacenMusica>(),
+          ),
         ),
         // MOCKUP de intro con música. Vive aquí y no dentro de la pantalla de
         // carga porque tiene que seguir sonando durante el onboarding: si la

@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../../core/responsive/content_shell.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../shared/animaciones/apreton_versus.dart';
 import '../../../shared/sticker/sticker.dart';
 import '../../../shared/widgets/misc_widgets.dart';
 import '../../../shared/widgets/pressable.dart';
@@ -175,6 +176,14 @@ class _VersusScreenState extends State<VersusScreen> {
             ),
             const SizedBox(height: 24),
 
+            // PRUEBA: el apretón épico, en estilo plano sobre fondo noche.
+            const SlideFadeIn(
+              delay: Duration(milliseconds: 90),
+              beginOffset: Offset(0, 0.12),
+              child: _ApretonCard(),
+            ),
+            const SizedBox(height: 18),
+
             SlideFadeIn(
               delay: const Duration(milliseconds: 160),
               beginOffset: const Offset(0, 0.12),
@@ -214,6 +223,28 @@ class _VersusScreenState extends State<VersusScreen> {
           ],
         ),
         ),
+      ),
+    );
+  }
+}
+
+// ==========================
+// Apretón de cabecera
+// ==========================
+
+/// El apretón animado, en un marco sticker (borde de tinta y sombra dura) para
+/// que el dibujo plano encaje con las tarjetas de debajo.
+class _ApretonCard extends StatelessWidget {
+  const _ApretonCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return const StickerCard(
+      padding: EdgeInsets.zero,
+      background: Color(0xFF141A48),
+      child: ClipRRect(
+        borderRadius: BorderRadius.all(Radius.circular(22)),
+        child: ApretonVersus(),
       ),
     );
   }

@@ -14,6 +14,9 @@ import '../../../core/responsive/content_shell.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/sticker/sticker.dart';
+import '../../animaciones/animaciones_screen.dart';
+import '../../musica/catalogo_musica.dart';
+import '../../musica/musica_screen.dart';
 import '../../onboarding/screens/onboarding_screen.dart';
 import '../../quiz/widgets/pack_style_selector.dart';
 import '../widgets/profile_card.dart';
@@ -212,6 +215,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                         onTap: () => abrirAjustesTutoriales(context),
                       ),
+                    // PRUEBA: escaparate de animaciones; quitar antes de publicar.
+                    _MenuItemData(
+                      icon: Icons.animation_rounded,
+                      color: AppColors.primaryDark,
+                      title: 'Animaciones (prueba)',
+                      subtitle: 'Carga del simulacro, doctor y apretón',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const AnimacionesScreen()),
+                      ),
+                    ),
                     _MenuItemData(
                       icon: Icons.new_releases_outlined,
                       color: AppColors.secondary,
@@ -248,14 +261,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   _buildSectionTitle('Sonido y música'),
                   const SizedBox(height: 12),
                   _buildGroup([
-                    // MOCKUP de música de fondo. Ver `background_music.dart`.
+                    // El tocadiscos: álbumes, volumen y aguja. Ver
+                    // `features/musica/musica_screen.dart`.
                     _MenuItemData(
-                      icon: Icons.graphic_eq_rounded,
+                      icon: Icons.album_rounded,
                       color: const Color(0xFF6B8EB8),
-                      title: 'Música de fondo',
+                      title: 'Música',
                       subtitle:
                           context.watch<SettingsProvider>().backgroundMusic
-                              ? 'Suena al navegar; se calla al responder'
+                              ? '${albumPorId(context.watch<SettingsProvider>().musicAlbum).titulo} · suena al navegar'
                               : 'Apagada',
                       trailing: Switch(
                         value:
@@ -265,10 +279,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             .setBackgroundMusic(on),
                         activeColor: AppColors.primary,
                       ),
-                      onTap: () {
-                        final ajustes = context.read<SettingsProvider>();
-                        ajustes.setBackgroundMusic(!ajustes.backgroundMusic);
-                      },
+                      onTap: () => abrirMusica(context),
                     ),
                     // MOCKUP de intro con música. Ver `intro_music.dart`.
                     _MenuItemData(
@@ -290,12 +301,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       },
                     ),
                   ]),
-                  // El volumen va fuera del grupo porque una fila de menú no
-                  // admite un deslizador.
-                  if (context.watch<SettingsProvider>().backgroundMusic) ...[
-                    const SizedBox(height: 12),
-                    const _BackgroundMusicVolume(),
-                  ],
 
                   // ---- Pruebas de desarrollo ----
                   // Mismo interruptor que el sello de build de la esquina: se
@@ -1057,77 +1062,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
 }
 
 /// Datos de una fila de menú de ajustes.
-/// Deslizador de volumen de la música de fondo.
-///
-/// MOCKUP: ver `core/audio/background_music.dart`. Solo aparece cuando la
-/// música está encendida; apagada no hay nada que graduar.
-///
-/// Mientras se arrastra se avisa sin escribir en disco, para que el volumen se
-/// oiga cambiar en directo; el valor definitivo se guarda al soltar. Mover el
-/// dedo son decenas de cambios por segundo y no tiene sentido persistirlos.
-class _BackgroundMusicVolume extends StatelessWidget {
-  const _BackgroundMusicVolume();
-
-  @override
-  Widget build(BuildContext context) {
-    final ajustes = context.watch<SettingsProvider>();
-
-    return StickerCard(
-      depth: 4,
-      radius: 22,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 14, 18, 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Text(
-                  'Volumen de la música',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  '${(ajustes.backgroundMusicVolume * 100).round()}%',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-            Row(
-              children: [
-                const Icon(Icons.volume_mute_rounded,
-                    size: 18, color: AppColors.textLight),
-                Expanded(
-                  child: Slider(
-                    value: ajustes.backgroundMusicVolume,
-                    activeColor: AppColors.primary,
-                    onChanged: (v) => context
-                        .read<SettingsProvider>()
-                        .setBackgroundMusicVolume(v, persist: false),
-                    onChangeEnd: (v) => context
-                        .read<SettingsProvider>()
-                        .setBackgroundMusicVolume(v),
-                  ),
-                ),
-                const Icon(Icons.volume_up_rounded,
-                    size: 18, color: AppColors.textLight),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _MenuItemData {
   final IconData icon;
   final Color color;

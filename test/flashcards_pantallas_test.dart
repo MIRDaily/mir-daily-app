@@ -126,9 +126,21 @@ class _FakeApi extends ApiService {
     grados.add(grade);
   }
 
+  /// Red lenta: lo que tarda /answer en contestar.
+  Duration? retraso;
+
+  /// La próxima respuesta falla (y la siguiente ya no).
+  bool fallarUna = false;
+
   // /answer = registrar + la siguiente, en una (etapa C2).
   @override
   Future<FlashNext> answerFlashcard({required String deckId, required int deckItemId, required int grade, required String sessionId, int timeSpent = 0}) async {
+    final espera = retraso;
+    if (espera != null) await Future<void>.delayed(espera);
+    if (fallarUna) {
+      fallarUna = false;
+      throw const ApiException(0, 'Sin conexión');
+    }
     grados.add(grade);
     return getNextFlashcard(deckId, sessionId);
   }
@@ -278,6 +290,130 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     });
   }
+
+  group('paso de tarjeta', () {
+    const respuestaSiguiente = 'AINE, colchicina o corticoides';
+
+    Future<_FakeApi> girada(WidgetTester tester, {int botones = 3}) async {
+      final api = await _montar(
+        tester,
+        const Size(390, 844),
+        const FlashcardStudyScreen(deck: _grupo, limit: 20),
+        botones: botones,
+      );
+      await tester.tap(find.text('Mostrar respuesta'));
+      await _settle(tester, 10);
+      return api;
+    }
+
+    /// Fotograma a fotograma (60 fps): la respuesta de la siguiente no puede asomar NUNCA, y la
+    /// tarjeta respondida se va hacia [haciaLaDerecha]. Devuelve los centros de la que se va.
+    Future<List<double>> pasar(WidgetTester tester, Finder boton, {required bool haciaLaDerecha, int fotogramas = 40}) async {
+      final x0 = tester.getCenter(find.text('Urato monosódico')).dx;
+      await tester.tap(boton);
+      final xs = <double>[];
+      for (var i = 0; i < fotogramas; i++) {
+        await tester.pump(const Duration(microseconds: 16667));
+        expect(find.text(respuestaSiguiente), findsNothing, reason: 'fotograma $i: se ve la respuesta de la siguiente');
+        final vieja = find.text('Urato monosódico');
+        if (vieja.evaluate().isNotEmpty) xs.add(tester.getCenter(vieja).dx - x0);
+      }
+      expect(xs, isNotEmpty, reason: 'la tarjeta respondida se ve salir');
+      final lejos = xs.reduce((a, b) => a.abs() > b.abs() ? a : b);
+      expect(lejos.abs(), greaterThan(150), reason: 'se va de verdad');
+      expect(lejos > 0, haciaLaDerecha, reason: haciaLaDerecha ? 'sale por la derecha' : 'sale por la izquierda');
+      return xs;
+    }
+
+    testWidgets('semáforo: «Me la sabía» sale por la derecha y la siguiente llega de frente', (tester) async {
+      await girada(tester);
+      await pasar(tester, find.text('Me la sabía'), haciaLaDerecha: true);
+      await _settle(tester, 10);
+      expect(find.text('Urato monosódico'), findsNothing, reason: 'la que se fue ya no está');
+      expect(find.text('¿Tratamiento de la crisis?'), findsOneWidget);
+      expect(find.text(respuestaSiguiente), findsNothing);
+      expect(find.text('Mostrar respuesta'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('semáforo: «No me la sabía» y «Me costó» salen por la izquierda', (tester) async {
+      await girada(tester);
+      await pasar(tester, find.text('Me costó'), haciaLaDerecha: false);
+      await _settle(tester, 10);
+      expect(find.text('¿Tratamiento de la crisis?'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Anki: solo «Fácil» sale por la derecha; «Bien», por la izquierda', (tester) async {
+      final api = await girada(tester, botones: 4);
+      await pasar(tester, find.text('Bien'), haciaLaDerecha: false);
+      await _settle(tester, 10);
+      // Deshacer y volver a contestar, ahora «Fácil».
+      await tester.tap(find.byTooltip('Deshacer el último repaso'));
+      await _settle(tester, 15);
+      expect(find.text('Urato monosódico'), findsOneWidget, reason: 'vuelve ya girada');
+      await pasar(tester, find.text('Fácil').last, haciaLaDerecha: true);
+      await _settle(tester, 10);
+      expect(api.grados, [3, 4]);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('red lenta: la siguiente espera en blanco, de frente, sin la respuesta', (tester) async {
+      final api = await girada(tester);
+      api.retraso = const Duration(milliseconds: 900);
+      await pasar(tester, find.text('Me la sabía'), haciaLaDerecha: true, fotogramas: 30);
+      // La que se fue ya ha salido y la siguiente aún no ha llegado.
+      expect(find.text('Urato monosódico'), findsNothing);
+      expect(find.text('¿Tratamiento de la crisis?'), findsNothing);
+      expect(find.text('ANVERSO'), findsOneWidget, reason: 'una tarjeta en blanco, de frente');
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(microseconds: 16667));
+        expect(find.text(respuestaSiguiente), findsNothing);
+      }
+      expect(find.text('¿Tratamiento de la crisis?'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('si falla la respuesta, la tarjeta vuelve girada y se puede volver a contestar', (tester) async {
+      final api = await girada(tester);
+      api
+        ..retraso = const Duration(milliseconds: 150)
+        ..fallarUna = true;
+      await tester.tap(find.text('Me la sabía'));
+      await _settle(tester, 15);
+      expect(find.text('Sin conexión'), findsOneWidget);
+      expect(find.text('Urato monosódico'), findsOneWidget, reason: 'vuelve a su sitio');
+      expect(tester.getCenter(find.text('Urato monosódico')).dx, lessThan(390), reason: 'dentro de la pantalla');
+      expect(find.text('Me la sabía'), findsOneWidget, reason: 'los botones, otra vez');
+      expect(api.grados, isEmpty);
+      await tester.tap(find.text('Me la sabía'));
+      await _settle(tester, 15);
+      expect(api.grados, [3]);
+      expect(find.text('¿Tratamiento de la crisis?'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('la última: sale volando y después llega el resumen', (tester) async {
+      await girada(tester);
+      await tester.tap(find.text('Me la sabía'));
+      await _settle(tester, 10);
+      await tester.tap(find.text('Mostrar respuesta'));
+      await _settle(tester, 10);
+      await tester.tap(find.text('No me la sabía'));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.text('¡Sesión completada!'), findsNothing, reason: 'primero se ve salir la tarjeta');
+      expect(find.text(respuestaSiguiente), findsOneWidget, reason: 'la que se va es la segunda, girada');
+      await _settle(tester, 20);
+      expect(find.text('¡Sesión completada!'), findsOneWidget);
+      // Deshacer desde el resumen: la tarjeta vuelve volando, ya girada.
+      await tester.tap(find.text('Deshacer la última'));
+      await _settle(tester, 15);
+      expect(find.text(respuestaSiguiente), findsOneWidget);
+      expect(find.text('No me la sabía'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 10));
+    });
+  });
 
   testWidgets('ajustes de la sesión: avisa de cuántas salen y devuelve lo elegido', (tester) async {
     AjustesSesion? elegido;

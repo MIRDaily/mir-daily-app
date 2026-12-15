@@ -861,7 +861,10 @@ Decidido con el dueño: no hacía falta esperar. La lista pide solo título, asi
 ## Tanda 17 — Publicación
 - Número de versión (hoy `1.0.0+1`), `applicationId` definitivo (`com.mirdaily.app`), firma de
   publicación (no la de depuración), textos legales y fichas de tienda.
-- El `android:label` del `AndroidManifest.xml` sigue siendo «MIRDaily v5»: cambiarlo a «MIRDaily».
+- **Desde el 30/10 la v7 se instala como otra app** (debug y release): `applicationIdSuffix = ".nueva"`
+  y `manifestPlaceholders["appLabel"] = "MIRDaily nueva"` en el `defaultConfig` de
+  `android/app/build.gradle.kts`. Antes de publicar, quitar el sufijo (id `com.mirdaily.app`) y
+  poner el nombre «MIRDaily».
 - Antes, borrar el código muerto (`features/focus/` y `studio/screens/studio_screen.dart`) y quitar
   los obsoletos del SDK (`withOpacity` y compañía).
 

@@ -19,6 +19,8 @@ import '../../core/models/reportes.dart';
 import '../../shared/report/report_button.dart';
 import '../../core/data/mir_weights.dart';
 import '../../shared/sticker/sticker.dart';
+import '../../shared/animaciones/hoja_simulacro.dart';
+import '../../shared/animaciones/pantalla_de_carga.dart';
 import 'widgets/count_slider.dart';
 import 'widgets/highlightable_statement.dart';
 import 'widgets/layout_mode_art.dart';
@@ -143,6 +145,10 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
   List<int?> _times = [];
   bool _generating = false;
   String? _generationError;
+
+  /// Línea de detalle de la pantalla de carga: cuántas preguntas y de cuántas
+  /// asignaturas se están pidiendo.
+  String _cargaDetalle = '';
   bool _finishing = false;
 
   /// Id de la sesión de simulacro (uuid). Se envía a /check para que el backend
@@ -171,11 +177,15 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
     required bool showSubject,
     List<MirAllocation>? weights,
   }) async {
+    final reloj = Stopwatch()..start();
+    final asignaturas = subjectIds.length;
     setState(() {
       _generating = true;
       _generationError = null;
       _layout = layout;
       _showSubject = showSubject;
+      _cargaDetalle = '$count ${count == 1 ? 'pregunta' : 'preguntas'}'
+          '${asignaturas > 1 ? ' de $asignaturas asignaturas' : ''}';
     });
     try {
       // Con reparto MIR se pide asignatura por asignatura con su cuota; sin
@@ -187,6 +197,8 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
               topicIds: topicIds,
               count: count,
             );
+      // Si la pantalla de carga llegó a salir, que no sea un destello.
+      await esperarCargaVisible(reloj);
       if (!mounted) return;
       if (fetched.isEmpty) {
         setState(() => _generationError =
@@ -204,6 +216,7 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
       });
       _ajustarMusica();
     } catch (e) {
+      await esperarCargaVisible(reloj);
       if (!mounted) return;
       setState(() => _generationError =
           'No se pudieron cargar las preguntas: ${e is ApiException ? e.message : e}');
@@ -480,7 +493,15 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
               ),
           ],
         ),
-        body: switch (_phase) {
+        // Fundido entre fases: la carga se disuelve en la primera pregunta en
+        // vez de cortarse de golpe.
+        body: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 260),
+          layoutBuilder: (actual, anteriores) =>
+              Stack(fit: StackFit.expand, children: [...anteriores, if (actual != null) actual]),
+          child: KeyedSubtree(
+            key: ValueKey(_phase),
+            child: switch (_phase) {
           'running' => _runner(),
         'results' => SimResultsView(
             questions: _questions,
@@ -491,12 +512,28 @@ class _SimulacroScreenState extends State<SimulacroScreen> {
             restartIcon: _aMedida ? Icons.arrow_back_rounded : Icons.replay_rounded,
             onClose: () => Navigator.of(context).pop(),
           ),
-        _ => _SimBuilder(
-            generating: _generating,
-            generationError: _generationError,
-            onSubmit: _handleSubmit,
+        // El creador sigue montado debajo de la carga: si falla, vuelve con
+        // todo lo elegido.
+        _ => Stack(
+            fit: StackFit.expand,
+            children: [
+              _SimBuilder(
+                generating: _generating,
+                generationError: _generationError,
+                onSubmit: _handleSubmit,
+              ),
+              if (_generating)
+                PantallaDeCarga(
+                  animacion: const HojaSimulacro(),
+                  titulo: 'Preparando tu simulacro',
+                  detalle: _cargaDetalle,
+                  fondo: AppColors.background,
+                ),
+            ],
           ),
         },
+          ),
+        ),
       ),
     );
   }

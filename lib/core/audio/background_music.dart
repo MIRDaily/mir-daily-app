@@ -6,37 +6,62 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
+import '../../features/musica/almacen_musica.dart';
+import '../../features/musica/catalogo_musica.dart';
 import '../providers/settings_provider.dart';
 
 /// Música de fondo mientras se navega por la app.
 ///
-/// MOCKUP: el tema es provisional y se reemplazará. Para quitarlo entero:
-/// borrar este fichero, el `ChangeNotifierProvider` de `main.dart`, la llamada
-/// a [start] de ahí mismo, los `with SilencesBackgroundMusic` de las pantallas
-/// interactivas, los dos ajustes de [SettingsProvider], su fila en Perfil y el
-/// recurso `assets/audio/main.mp3`.
+/// Suena el álbum que el usuario pone en el tocadiscos de Perfil > Música
+/// (`features/musica/`); de fábrica, la de siempre (`main.mp3`).
 ///
 /// Cómo suena:
-///  - Entra con un fundido de [_fundidoEntrada] al empezar cada vuelta y se
+///  - Entra con un fundido de [_fundidoEntrada] al empezar cada pista y se
 ///    va con uno de [_fundidoSalida] antes de acabar, así que ni aparece ni
 ///    desaparece de golpe.
-///  - Entre vuelta y vuelta descansa [_descansoMin]-[_descansoMax] segundos.
-///    El tema dura 5-6 minutos: sonando sin pausa cansa.
+///  - Las pistas de un álbum van seguidas, con un respiro corto entre ellas.
+///    Al acabar el álbum descansa [_descansoMin]-[_descansoMax] segundos y
+///    vuelve a empezar: sonando sin pausa cansa.
+///  - Los ruidos son la excepción: una pista en bucle, sin pausas.
 ///  - Se calla en los modos interactivos (ver [SilencesBackgroundMusic]) y en
 ///    segundo plano, y vuelve al salir de ellos.
+///  - Una pista remota que aún no está en el móvil se salta; si no hay
+///    ninguna del álbum, suena la de siempre hasta que llegue.
 ///
-/// El volumen y el silencio los manda el usuario desde Perfil.
+/// El volumen, el álbum y el silencio los manda el usuario desde Perfil.
 class BackgroundMusic extends ChangeNotifier with WidgetsBindingObserver {
   /// [audio] a `false` deja toda la lógica en pie pero no crea reproductor.
   /// Lo usan los tests: sin plugin nativo, construir un `AudioPlayer` lanza un
   /// error asíncrono que no se puede capturar desde aquí. Lo que se prueba son
   /// las decisiones (cuándo callar y cuándo volver), no que suene.
-  BackgroundMusic(this._settings, {bool audio = true}) : _audioActivado = audio;
+  BackgroundMusic(this._settings, {bool audio = true, AlmacenMusica? almacen})
+      : _audioActivado = audio,
+        _almacen = almacen,
+        _albumId = _settings.musicAlbum;
 
   final SettingsProvider _settings;
   final bool _audioActivado;
 
-  static const String _asset = 'audio/main.mp3';
+  /// De dónde salen las pistas descargadas y los ruidos. Sin él (tests), solo
+  /// suenan las que vienen en la APK.
+  final AlmacenMusica? _almacen;
+
+  /// Álbum elegido en ajustes. Se compara con el de [_settings] para saber si
+  /// ha cambiado.
+  String _albumId;
+
+  /// Pista del álbum que toca (o que está sonando).
+  int _indice = 0;
+
+  /// Lo que está sonando de verdad. Puede no ser [_albumId]: si del elegido no
+  /// hay nada en el móvil todavía, suena la de siempre.
+  AlbumMusica? _albumSonando;
+  int _indiceSonando = 0;
+
+  PlayerState _estadoPlayer = PlayerState.stopped;
+  bool _enDescanso = false;
+
+  final ValueNotifier<double> _progreso = ValueNotifier(0);
 
   static const Duration _fundidoEntrada = Duration(seconds: 3);
   static const Duration _fundidoSalida = Duration(seconds: 5);
@@ -69,6 +94,7 @@ class BackgroundMusic extends ChangeNotifier with WidgetsBindingObserver {
 
   StreamSubscription<Duration>? _posicion;
   StreamSubscription<void>? _finDeVuelta;
+  StreamSubscription<PlayerState>? _estados;
   Timer? _descanso;
   Timer? _fundido;
 
@@ -115,11 +141,39 @@ class BackgroundMusic extends ChangeNotifier with WidgetsBindingObserver {
   @visibleForTesting
   bool get sonando => _arrancada && _deberiaSonar;
 
+  // ---- Para la pantalla del tocadiscos -------------------------------------
+
+  /// El álbum elegido.
+  AlbumMusica get album => albumPorId(_albumId);
+
+  /// Lo que suena (o sonará) ahora mismo.
+  AlbumMusica get albumSonando => _albumSonando ?? album;
+
+  PistaMusica? get pistaSonando {
+    final a = albumSonando;
+    if (a.pistas.isEmpty) return null;
+    return a.pistas[_indiceSonando.clamp(0, a.pistas.length - 1)];
+  }
+
+  /// Si sale sonido ahora mismo: ni callada, ni en un descanso entre vueltas.
+  bool get suenaAhora =>
+      _estabaSonando && !_enDescanso && _estadoPlayer == PlayerState.playing;
+
+  /// Si está entre una pista y la siguiente (o descansando al acabar).
+  bool get enDescanso => _estabaSonando && _enDescanso;
+
+  /// Avance de la pista, 0..1. Aparte del resto para que la aguja pueda
+  /// seguirlo sin reconstruir la pantalla entera.
+  ValueListenable<double> get progreso => _progreso;
+
   /// Amplitud que se le pediría al reproductor con el fundido a [avance].
   /// Para los tests: es lo que de verdad se oye.
   @visibleForTesting
   double volumenPara(double avance) =>
-      (_techo * _settings.backgroundMusicVolume * _amplitud(avance))
+      (_techo *
+              _settings.backgroundMusicVolume *
+              albumSonando.ganancia *
+              _amplitud(avance))
           .clamp(0.0, 1.0);
 
   /// Arranca el servicio. Se llama al entrar en la app, no antes: en la
@@ -128,18 +182,35 @@ class BackgroundMusic extends ChangeNotifier with WidgetsBindingObserver {
     if (_arrancada || _muerto) return;
     _arrancada = true;
     try {
+      // Tras un cierre de sesión se vuelve a pasar por aquí: quitar antes de
+      // poner, para no acabar escuchando dos veces.
+      _settings.removeListener(_ajustesCambiaron);
       _settings.addListener(_ajustesCambiaron);
+      WidgetsBinding.instance.removeObserver(this);
       WidgetsBinding.instance.addObserver(this);
 
-      if (_audioActivado) _player = AudioPlayer();
+      // Los ajustes se leen de disco después de construir el servicio: el
+      // álbum guardado puede haber llegado entretanto.
+      if (_albumId != _settings.musicAlbum) {
+        _albumId = _settings.musicAlbum;
+        _indice = 0;
+      }
 
-      await _player?.setAudioContext(_contextoAmbiente);
-      await _player?.setReleaseMode(ReleaseMode.stop);
-      await _player?.setVolume(0);
+      if (_audioActivado && _player == null) {
+        final p = _player = AudioPlayer();
+        await p.setAudioContext(_contextoAmbiente);
+        await p.setReleaseMode(ReleaseMode.stop);
+        await p.setVolume(0);
 
-      _player?.onDurationChanged.listen((d) => _duracion = d);
-      _posicion = _player?.onPositionChanged.listen(_vigilarFinal);
-      _finDeVuelta = _player?.onPlayerComplete.listen((_) => _programarDescanso());
+        p.onDurationChanged.listen((d) => _duracion = d);
+        _posicion = p.onPositionChanged.listen(_vigilarFinal);
+        _finDeVuelta = p.onPlayerComplete.listen((_) => _pistaAcabada());
+        _estados = p.onPlayerStateChanged.listen((e) {
+          if (e == _estadoPlayer) return;
+          _estadoPlayer = e;
+          notifyListeners();
+        });
+      }
 
       _estabaSonando = _deberiaSonar;
       if (_estabaSonando) await _empezarVuelta();
@@ -157,9 +228,12 @@ class BackgroundMusic extends ChangeNotifier with WidgetsBindingObserver {
   void stopForNewSession() {
     if (_muerto || !_arrancada) return;
     _cancelarTemporizadores();
+    _peticion++;
     _fade = 0;
     _arrancada = false;
     _estabaSonando = false;
+    _enDescanso = false;
+    _indice = 0;
     // Las pantallas de la sesión anterior ya no existen: sus motivos para
     // callar, tampoco.
     _silencios = 0;
@@ -192,8 +266,89 @@ class BackgroundMusic extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _ajustesCambiaron() {
-    _sincronizar();
+    if (_settings.musicAlbum != _albumId) {
+      _cambiarAlbum();
+    } else {
+      _sincronizar();
+    }
     notifyListeners();
+  }
+
+  // ---- Álbum y pistas ------------------------------------------------------
+
+  /// El usuario ha puesto otro disco: se va el que sonara (fundido corto) y
+  /// entra el nuevo desde su primera pista, sin esperar ningún descanso.
+  void _cambiarAlbum() {
+    _albumId = _settings.musicAlbum;
+    _indice = 0;
+    _saltar();
+  }
+
+  /// Pasa a la siguiente pista del álbum. En un ruido, al siguiente color.
+  void siguientePista() {
+    final n = album.pistas.length;
+    if (n <= 1 || _muerto) return;
+    final desde = albumSonando.id == _albumId ? _indiceSonando : _indice;
+    _indice = (desde + 1) % n;
+    _saltar();
+    notifyListeners();
+  }
+
+  /// Corta lo que suene y arranca la pista [_indice]. Si está callada, la deja
+  /// preparada para cuando vuelva.
+  void _saltar() {
+    _descanso?.cancel();
+    _enDescanso = false;
+    _progreso.value = 0;
+    if (!_arrancada || _muerto) return;
+    final p = _player;
+
+    // Por si a la vez ha cambiado otro ajuste (encenderla al elegir disco).
+    final debe = _deberiaSonar;
+    if (!debe) {
+      _estabaSonando = false;
+      _peticion++;
+      _fundido?.cancel();
+      _fade = 0;
+      p?.stop().catchError((_) {});
+      return;
+    }
+    _estabaSonando = true;
+    if (p == null || _fade <= 0.001) {
+      p?.stop().catchError((_) {});
+      _empezarVuelta();
+      return;
+    }
+    _fundirHasta(0, _fundidoCorte, alTerminar: () {
+      p.stop().catchError((_) {}).whenComplete(() {
+        if (_deberiaSonar) _empezarVuelta();
+      });
+    });
+  }
+
+  /// Fuente de la pista [indice] de [a], o `null` si aún no está en el móvil.
+  Future<Source?> _fuente(AlbumMusica a, int indice) async {
+    final pista = a.pistas[indice];
+    final recurso = pista.recurso;
+    if (recurso != null) return AssetSource(recurso);
+    final ruta = await _almacen?.rutaLocal(pista);
+    return ruta == null ? null : DeviceFileSource(ruta);
+  }
+
+  /// La primera pista que se pueda poner empezando por [_indice]. Si del
+  /// álbum no hay ninguna, la de siempre.
+  Future<(AlbumMusica, int, Source)?> _resolver() async {
+    final a = album;
+    final n = a.pistas.length;
+    for (var k = 0; k < n; k++) {
+      final i = (_indice + k) % n;
+      final f = await _fuente(a, i);
+      if (f != null) return (a, i, f);
+    }
+    final porDefecto = albumPorId(kAlbumPorDefecto);
+    if (porDefecto.pistas.isEmpty) return null;
+    final f = await _fuente(porDefecto, 0);
+    return f == null ? null : (porDefecto, 0, f);
   }
 
   /// ÚNICO punto que decide arrancar o parar.
@@ -223,35 +378,84 @@ class BackgroundMusic extends ChangeNotifier with WidgetsBindingObserver {
 
   // ---- Reproducción --------------------------------------------------------
 
+  /// Sube con cada arranque y con cada corte: una pista que se estaba
+  /// resolviendo (descarga, ruido) cuando ya se pidió otra cosa no suena.
+  int _peticion = 0;
+
   Future<void> _empezarVuelta() async {
     if (!_deberiaSonar) return;
     reproduccionesIniciadas++;
+    final peticion = ++_peticion;
     _saliendo = false;
     _duracion = null;
+    _enDescanso = false;
+    _progreso.value = 0;
+    final p = _player;
+    if (p == null) {
+      // Modo de test: se registra qué tocaría, sin audio.
+      _albumSonando = album;
+      _indiceSonando = _indice;
+      return;
+    }
     try {
-      await _player?.play(AssetSource(_asset));
-      _fundirHasta(1, _fundidoEntrada);
+      final r = await _resolver();
+      if (r == null || peticion != _peticion || !_deberiaSonar) return;
+      final (a, i, fuente) = r;
+      _albumSonando = a;
+      _indiceSonando = i;
+      if (a.id == _albumId) _indice = i;
+      notifyListeners();
+      await p.setReleaseMode(a.bucle ? ReleaseMode.loop : ReleaseMode.stop);
+      _fade = 0;
+      await p.setVolume(0);
+      await p.play(fuente);
+      if (peticion != _peticion) return;
+      // El ruido entra más despacio: de golpe sobresalta.
+      _fundirHasta(1, a.bucle ? _fundidoCorte * 2 : _fundidoEntrada);
     } catch (e) {
       debugPrint('BackgroundMusic: no se pudo reproducir ($e)');
     }
   }
 
-  /// Empieza el fundido de salida cuando quedan [_fundidoSalida] para el final.
+  /// Empieza el fundido de salida cuando quedan [_fundidoSalida] para el final,
+  /// y lleva la cuenta del avance para la aguja del tocadiscos.
   void _vigilarFinal(Duration pos) {
     final total = _duracion;
-    if (total == null || _saliendo || !_deberiaSonar) return;
+    if (total == null || total.inMilliseconds <= 0) return;
+    if (!albumSonando.bucle) {
+      _progreso.value =
+          (pos.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0);
+    }
+    if (_saliendo || !_deberiaSonar || albumSonando.bucle) return;
     if (total - pos <= _fundidoSalida) {
       _saliendo = true;
       _fundirHasta(0, _fundidoSalida);
     }
   }
 
-  void _programarDescanso() {
+  /// Ha terminado una pista: la siguiente tras un respiro, o el descanso
+  /// largo si era la última del álbum.
+  void _pistaAcabada() {
     if (!_deberiaSonar) return;
-    final segundos = _descansoMin +
-        (DateTime.now().millisecondsSinceEpoch % (_descansoMax - _descansoMin + 1));
+    final a = albumSonando;
+    final ultima = _indiceSonando >= a.pistas.length - 1;
+    if (a.id == _albumId) {
+      _indice = ultima ? 0 : _indiceSonando + 1;
+    }
+    final Duration espera;
+    if (ultima && a.descansoAlAcabar) {
+      final segundos = _descansoMin +
+          (DateTime.now().millisecondsSinceEpoch %
+              (_descansoMax - _descansoMin + 1));
+      espera = Duration(seconds: segundos);
+    } else {
+      espera = a.pausaEntrePistas;
+    }
+    _enDescanso = true;
+    _progreso.value = 0;
+    notifyListeners();
     _descanso?.cancel();
-    _descanso = Timer(Duration(seconds: segundos), () {
+    _descanso = Timer(espera, () {
       if (_deberiaSonar) _empezarVuelta();
     });
   }
@@ -259,6 +463,7 @@ class BackgroundMusic extends ChangeNotifier with WidgetsBindingObserver {
   /// Callar por un motivo temporal (modo interactivo, ajuste apagado, fondo).
   void _apagarPorAhora({bool inmediato = false}) {
     _descanso?.cancel();
+    _peticion++;
     if (inmediato) {
       _cancelarTemporizadores();
       _fade = 0;
@@ -283,9 +488,10 @@ class BackgroundMusic extends ChangeNotifier with WidgetsBindingObserver {
         // Ya suena (por ejemplo, se apagó y encendió el ajuste antes de que
         // terminara el fundido de bajada): solo hay que volver a subirlo.
         _fundirHasta(1, _fundidoCorte);
-      case PlayerState.paused:
-        // Estaba a media vuelta: sigue donde iba.
+      case PlayerState.paused when !_enDescanso:
+        // Estaba a media pista: sigue donde iba.
         p.resume().then((_) => _fundirHasta(1, _fundidoCorte)).catchError((_) {});
+      case PlayerState.paused:
       case PlayerState.stopped:
       case PlayerState.completed:
       case PlayerState.disposed:
@@ -340,10 +546,7 @@ class BackgroundMusic extends ChangeNotifier with WidgetsBindingObserver {
 
   void _aplicarVolumen() {
     if (_muerto) return;
-    final v =
-        (_techo * _settings.backgroundMusicVolume * _amplitud(_fade))
-            .clamp(0.0, 1.0);
-    _player?.setVolume(v).catchError((_) {});
+    _player?.setVolume(volumenPara(_fade)).catchError((_) {});
   }
 
   void _cancelarTemporizadores() {
@@ -361,6 +564,8 @@ class BackgroundMusic extends ChangeNotifier with WidgetsBindingObserver {
     _cancelarTemporizadores();
     _posicion?.cancel();
     _finDeVuelta?.cancel();
+    _estados?.cancel();
+    _progreso.dispose();
     _settings.removeListener(_ajustesCambiaron);
     WidgetsBinding.instance.removeObserver(this);
     _player?.stop().catchError((_) {});

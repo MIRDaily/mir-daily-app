@@ -66,6 +66,13 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         multiDexEnabled = true  // ✅ CORREGIDO: agregado "="
+        // Mientras todo sea prueba interna, esta version se instala como OTRA app
+        // (com.mirdaily.app.nueva, «MIRDaily nueva»), en debug y en release, para
+        // convivir con la instalada. ANTES DE PUBLICAR EN PLAY: quitar el
+        // sufijo y volver al nombre definitivo (tanda 17 del plan).
+        applicationIdSuffix = ".nueva"
+        // Nombre bajo el icono (AndroidManifest: android:label="${appLabel}").
+        manifestPlaceholders["appLabel"] = "MIRDaily nueva"
     }
 
     buildTypes {

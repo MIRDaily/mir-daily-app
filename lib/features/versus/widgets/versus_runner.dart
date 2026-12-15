@@ -13,6 +13,7 @@ import '../models/versus_models.dart';
 import '../providers/versus_room_controller.dart';
 import 'versus_avatar.dart';
 import 'versus_combat.dart';
+import 'versus_salida.dart';
 import 'versus_score_chart.dart';
 import 'versus_scoreboard_overlay.dart';
 
@@ -174,6 +175,10 @@ class _VersusRunnerState extends State<VersusRunner> {
   // Cuenta atrás previa
   // ==========================
 
+  /// Si la presentación de esta partida es la salida del clásico. Null hasta
+  /// que empieza la primera cuenta atrás.
+  bool? _salidaClasica;
+
   Widget _buildCountdown(VersusRoomController c, VersusQuestionPhase phase) {
     final remaining = ((phase.startsAt - c.serverNow) / 1000).ceil();
 
@@ -182,6 +187,19 @@ class _VersusRunnerState extends State<VersusRunner> {
     // número. En las siguientes rondas manda el número, que ahí lo que hace
     // falta es saber cuándo vuelve a empezar.
     if (phase.idx == 0 && c.players.length >= 2) {
+      // El clásico tiene su propia salida, una carrera, porque ahí puntúa la
+      // velocidad. Se decide una vez: si el refresco de la sala llega a mitad
+      // de la cuenta, no se cambia de animación a medias.
+      _salidaClasica ??= !c.isSurvival && c.startingMode == VersusMode.classic;
+      if (_salidaClasica!) {
+        return VersusSalida(
+          key: const ValueKey('salida-clasico'),
+          players: c.players,
+          meId: c.playerId,
+          total: phase.total,
+          restanteMs: phase.startsAt - c.serverNow,
+        );
+      }
       return VersusIntro(
         players: c.players,
         meId: c.playerId,
