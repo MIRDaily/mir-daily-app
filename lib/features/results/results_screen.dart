@@ -96,7 +96,7 @@ class _ResultsScreenState extends State<ResultsScreen>
     // servidor: basta con volver a leer el progreso, no hay nada que enviar.
     // Va sin await, en paralelo a los resultados: la banda de XP se rellena
     // cuando llegue.
-    _progreso.refresh();
+    _progreso.refresh(trasActividad: true);
     // Carga secuencial (results/today, ranking, distribución, stats). El
     // provider ignora los fallos, así que siempre completa aunque falte red.
     await daily.loadResults();

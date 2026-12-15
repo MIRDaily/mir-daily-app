@@ -1037,6 +1037,9 @@ class _SimulacroScreenState extends State<SimulacroScreen> with WidgetsBindingOb
     final examen = _relojExamen;
     // Antes de mandarlo: lo que tarde en corregirse no es tiempo de examen.
     final usados = examen == null ? null : kSegundosExamen - examen.restantes;
+    // El provider se coge YA: después del `await` el contexto puede no valer. Vive por encima de las
+    // pantallas, así que sirve aunque esta se cierre.
+    final progreso = context.read<ProgressProvider>();
     setState(() => _finishing = true);
     final SimCierre cierre;
     try {
@@ -1069,6 +1072,10 @@ class _SimulacroScreenState extends State<SimulacroScreen> with WidgetsBindingOb
       _avisar('No se pudo terminar: comprueba la conexión. Tus respuestas siguen aquí; inténtalo de nuevo.');
       return;
     }
+    // El servidor ya ha sumado el XP y cerrado los desafíos dentro de esa llamada: basta con releer el
+    // progreso. Y aquí se acaba la actividad, así que aquí se abre el permiso de celebrar: si el usuario
+    // ha subido de nivel a mitad del test, la tarjeta ha esperado hasta ahora.
+    unawaited(progreso.refresh(trasActividad: true).whenComplete(progreso.permitirCelebracion));
     if (!mounted) return;
     final porId = {for (final r in cierre.results) r.questionId: r};
     _reloj.stop();
@@ -1099,13 +1106,6 @@ class _SimulacroScreenState extends State<SimulacroScreen> with WidgetsBindingOb
     _sessionId = null;
     _turn = 0;
     _alCambiarDeFase();
-
-    // El servidor ya ha sumado el XP del simulacro dentro de esa llamada:
-    // basta con releer el progreso. Y aquí se acaba la actividad, así que aquí
-    // se abre el permiso de celebrar: si el usuario ha subido de nivel a mitad
-    // del test, la tarjeta ha esperado hasta ahora.
-    final progreso = context.read<ProgressProvider>();
-    progreso.refresh().whenComplete(progreso.permitirCelebracion);
   }
 
   /// Sin tiempo y sin red: se insiste solo hasta que llegue la corrección (o se salga).

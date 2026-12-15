@@ -102,12 +102,21 @@ class ProgressProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// El temporizador de la rendija. Ver [permitirCelebracion].
   Timer? _cierrePermiso;
 
+  /// La cola ya se ha cotejado con una respuesta buena de esta cuenta.
+  ///
+  /// Hasta entonces no se celebra nada: lo que viene del disco puede ser de
+  /// otro día, y solo el servidor sabe si sigue vigente (ver [conciliarCola]).
+  bool _conciliada = false;
+
   /// Hay algo que celebrar Y estamos en un momento en que se puede.
-  bool get celebracionLista => _permitido && _logros.isNotEmpty;
+  bool get celebracionLista => _permitido && _conciliada && _logros.isNotEmpty;
 
   /// Evita que dos recargas simultáneas (volver del segundo plano justo al
   /// terminar un daily) detecten el mismo logro dos veces.
   Future<void>? _enCurso;
+
+  /// La recarga que espera a que termine [_enCurso]. Ver [refresh].
+  Future<void>? _otraMas;
 
   // ---------------------------------------------------------------------
   // Sesión
@@ -136,6 +145,8 @@ class ProgressProvider extends ChangeNotifier with WidgetsBindingObserver {
     _loading = false;
     _logros.clear();
     _permitido = false;
+    _conciliada = false;
+    _otraMas = null;
     _cierrePermiso?.cancel();
     _cierrePermiso = null;
 
@@ -165,11 +176,27 @@ class ProgressProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// plano y al terminar un daily, un simulacro o una sesión de mazos: el
   /// backend ya ha sumado el XP dentro de esas llamadas, así que basta con
   /// releer. No hace falta sondear.
-  Future<void> refresh() {
+  ///
+  /// [trasActividad]: quien llama acaba de cerrar algo en el servidor. Si ya
+  /// hay una lectura en vuelo, pudo salir ANTES de ese cierre (volver del
+  /// segundo plano justo al terminar), y reutilizarla dejaba el logro sin
+  /// ver hasta la siguiente recarga, que a veces era al día siguiente. En ese
+  /// caso se encadena UNA lectura más detrás, compartida por todos los que la
+  /// pidan mientras tanto. Sin la bandera se reutiliza la que hay: al abrir la
+  /// app o al volver del segundo plano no ha cambiado nada que la justifique.
+  Future<void> refresh({bool trasActividad = false}) {
     final uid = _usuario;
     if (uid == null) return Future.value();
-    return _enCurso ??=
-        _cargar(uid, _generacion).whenComplete(() => _enCurso = null);
+    final enCurso = _enCurso;
+    if (enCurso == null) {
+      return _enCurso =
+          _cargar(uid, _generacion).whenComplete(() => _enCurso = null);
+    }
+    if (!trasActividad) return enCurso;
+    return _otraMas ??= enCurso.then((_) {
+      _otraMas = null;
+      return refresh();
+    });
   }
 
   Future<void> _cargar(String usuario, int gen) async {
@@ -206,20 +233,31 @@ class ProgressProvider extends ChangeNotifier with WidgetsBindingObserver {
       // La primera vez que se ve a este usuario no se celebra nada: solo se
       // toma la foto. Si no, entrar por primera vez dispararía un aluvión de
       // avisos por cosas que no acaba de conseguir.
-      if (ref != null) {
-        final nuevos = detectarLogros(ref, nuevo);
-        if (nuevos.isNotEmpty) {
-          _logros.addAll(nuevos);
-          // Una subida de tres peldaños repartida en tres recargas es UNA
-          // subida, no tres tarjetas.
-          final fundidos = fusionarSaltos(_logros);
-          _logros
-            ..clear()
-            ..addAll(fundidos);
-          await _store.guardarPendientes(usuario, _logros);
-        }
+      final nuevos = ref != null ? detectarLogros(ref, nuevo) : const <Logro>[];
+
+      // La cola se pone al día con CADA respuesta, haya algo nuevo o no: es
+      // como se van los desafíos de un periodo que ya pasó. Antes solo se
+      // tocaba al detectar algo, y el «Haz el Daily» de ayer esperaba en disco
+      // para salir hoy al lado del de hoy. Una subida de tres peldaños
+      // repartida en tres recargas es UNA subida, no tres tarjetas.
+      final cola = conciliarCola(fusionarSaltos([..._logros, ...nuevos]), nuevo);
+      if (!_mismaCola(_logros, cola)) {
+        _logros
+          ..clear()
+          ..addAll(cola);
+        await _store.guardarPendientes(usuario, _logros);
       }
       await _store.guardarReferencia(usuario, Referencia.de(nuevo));
+      // Las escrituras de disco son asíncronas: si entretanto ha entrado otra
+      // cuenta, esta cola ya no es la suya y no se puede dar por cotejada.
+      if (_dispuesto || _generacion != gen) {
+        vigente = false;
+        return;
+      }
+      _conciliada = true;
+      // Si la conciliación ha vaciado la cola con el permiso abierto, el
+      // grifo se cierra como siempre: a los 8 s.
+      _programarCierre();
     } on ApiException catch (e) {
       _error = e.message;
     } catch (_) {
@@ -262,19 +300,40 @@ class ProgressProvider extends ChangeNotifier with WidgetsBindingObserver {
 
     final cambia = !_permitido;
     _permitido = true;
-
-    if (_logros.isEmpty) {
-      _cierrePermiso = Timer(ventanaPermiso, () {
-        _cierrePermiso = null;
-        // Si en la rendija llegó algo, el permiso se queda: ya hay una tanda
-        // en marcha y la cierra `descartarLogros` al vaciarse.
-        if (_dispuesto || _logros.isNotEmpty || !_permitido) return;
-        _permitido = false;
-        notifyListeners();
-      });
-    }
+    _programarCierre();
 
     if (cambia) notifyListeners();
+  }
+
+  /// La cuenta atrás que cierra un permiso abierto sin nada que enseñar.
+  ///
+  /// Sirve para los dos casos en que puede quedarse así: concederlo con la
+  /// cola vacía, y que la conciliación vacíe una cola que no lo estaba (lo que
+  /// había era de otro día). Sin esto el grifo se quedaba abierto y lo
+  /// siguiente que se detectara saltaría en mitad de una pregunta.
+  void _programarCierre() {
+    if (!_permitido || _logros.isNotEmpty || _cierrePermiso != null) return;
+    _cierrePermiso = Timer(ventanaPermiso, () {
+      _cierrePermiso = null;
+      // Si en la rendija llegó algo, el permiso se queda: ya hay una tanda
+      // en marcha y la cierra `descartarLogros` al vaciarse.
+      if (_dispuesto || _logros.isNotEmpty || !_permitido) return;
+      _permitido = false;
+      notifyListeners();
+    });
+  }
+
+  /// Los mismos OBJETOS en el mismo orden. Por identidad y no por id: al
+  /// fundir dos saltos de nivel el resultado conserva el id del primero pero
+  /// cambia el nivel (11 → 12), y compararlos por id daba por buena la cola
+  /// vieja. [fusionarSaltos] y [conciliarCola] devuelven tal cual lo que no
+  /// tocan, así que sin cambios la identidad se conserva.
+  static bool _mismaCola(List<Logro> a, List<Logro> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
   }
 
   /// Mete logros en la cola sin pasar por el servidor.
@@ -284,6 +343,9 @@ class ProgressProvider extends ChangeNotifier with WidgetsBindingObserver {
   void encolarLogros(List<Logro> nuevos) {
     if (nuevos.isEmpty) return;
     _logros.addAll(nuevos);
+    // Quien encola de mentira quiere verlo ya: no hay cola del disco que
+    // cotejar con el servidor.
+    _conciliada = true;
     notifyListeners();
   }
 
@@ -358,6 +420,8 @@ class ProgressProvider extends ChangeNotifier with WidgetsBindingObserver {
     permitirCelebracion();
   }
 
+  /// Identidad propia y marca de simulado: ni va a disco ni lo toca la
+  /// conciliación, que no lo encontraría en el servidor.
   static Logro _conId(Logro l) => Logro(
         id: nuevoIdLogro(),
         tipo: l.tipo,
@@ -367,6 +431,7 @@ class ProgressProvider extends ChangeNotifier with WidgetsBindingObserver {
         titulo: l.titulo,
         xp: l.xp,
         scope: l.scope,
+        simulado: true,
         xpAntes: l.xpAntes,
         xpDespues: l.xpDespues,
       );

@@ -226,7 +226,7 @@ class _FlashcardStudyScreenState extends State<FlashcardStudyScreen>
     // Se acabó el repaso: el servidor ya ha sumado lo que tocaba, así que se relee el progreso y se
     // abre el permiso de celebrar. Nunca antes: a mitad de una tarjeta el usuario está estudiando.
     final progreso = context.read<ProgressProvider>();
-    progreso.refresh().whenComplete(progreso.permitirCelebracion);
+    progreso.refresh(trasActividad: true).whenComplete(progreso.permitirCelebracion);
     final antes = _ladderAntes;
     _ladderAntes = null;
     if (antes == null) return;

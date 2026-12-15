@@ -36,6 +36,20 @@
       puede reinterpretar (sus `hechos` no llevan periodo), así que se descarta
       y se vuelve a tomar la foto en silencio: se pierde como mucho una
       celebración pendiente, nunca al revés.
+
+   Y tres más, del 01/12/2026. En la web, tras 10 preguntas del creador de
+   simulacros salieron a la vez dos «Haz el Daily»: el de AYER y el de HOY, los
+   dos hechos en la app, detectados sin ocasión de enseñarlos y guardados en
+   una cola que no caducaba. Aquí pasaba lo mismo con el daily hecho en la web.
+
+   7. LA COLA SE CONCILIA CON CADA RESPUESTA (ver [conciliarCola]). Un desafío
+      pendiente solo sigue si el servidor lo trae completado en el periodo en
+      curso, con la misma clave. Y nunca hay dos con la misma.
+   8. SOLO SE CELEBRA LO RECIENTE (ver [esReciente]). Un desafío completado
+      hace más de media hora —en otro aparato— se da por visto en silencio. Se
+      mide con la hora del servidor.
+   9. LA COLA DEL DISCO NO SE ENSEÑA HASTA CONCILIARLA con una respuesta buena.
+      Lo vigila el provider: puede traer cosas de otro día.
 ═══════════════════════════════════════════════════════════════════════════ */
 import 'dart:convert';
 
@@ -56,6 +70,9 @@ const String _claveColaHeredada = 'mirdaily.logros.pendientes';
 String _claveReferencia(String usuario) =>
     'mirdaily.logros.referencia.$usuario';
 String _claveCola(String usuario) => 'mirdaily.logros.pendientes.$usuario';
+
+/// Cuánto puede hacer que se completó un desafío para que aún se celebre.
+const Duration kVentanaFrescura = Duration(minutes: 30);
 
 /// Los hitos de racha se celebran; los días sueltos no. Felicitar cada día
 /// convierte la celebración en ruido y deja de significar nada.
@@ -105,6 +122,15 @@ class Logro {
   /// `daily` | `weekly` (`desafio`).
   final String? scope;
 
+  /// `código|periodo` del desafío (ver [Challenge.claveHecho]). Sin ella no se
+  /// puede saber si sigue vigente: los guardados antes del 01/12/2026 no la
+  /// llevan y [conciliarCola] los tira.
+  final String? clave;
+
+  /// Logro de mentira del botón de pruebas: ni se guarda en disco ni lo toca
+  /// la conciliación, que no lo encontraría en el servidor.
+  final bool simulado;
+
   /// El tramo que recorrerá la barra en la animación de subida.
   ///
   /// El logro lleva el TRAMO, no solo el resultado: sin el XP de antes no
@@ -122,6 +148,8 @@ class Logro {
     this.titulo,
     this.xp = 0,
     this.scope,
+    this.clave,
+    this.simulado = false,
     this.xpAntes = 0,
     this.xpDespues = 0,
   });
@@ -139,6 +167,7 @@ class Logro {
         if (titulo != null) 'titulo': titulo,
         if (xp != 0) 'xp': xp,
         if (scope != null) 'scope': scope,
+        if (clave != null) 'clave': clave,
         if (xpAntes != 0) 'xpAntes': xpAntes,
         if (xpDespues != 0) 'xpDespues': xpDespues,
       };
@@ -158,6 +187,7 @@ class Logro {
       titulo: json['titulo'] as String?,
       xp: (json['xp'] as num?)?.toInt() ?? 0,
       scope: json['scope'] as String?,
+      clave: json['clave'] as String?,
       xpAntes: (json['xpAntes'] as num?)?.toInt() ?? 0,
       xpDespues: (json['xpDespues'] as num?)?.toInt() ?? 0,
     );
@@ -275,14 +305,16 @@ class LogrosStore {
   }
 
   Future<void> guardarPendientes(String usuario, List<Logro> logros) async {
+    // Los simulados son para mirar la animación, no para la próxima sesión.
+    final reales = [for (final l in logros) if (!l.simulado) l];
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (logros.isEmpty) {
+      if (reales.isEmpty) {
         await prefs.remove(_claveCola(usuario));
       } else {
         await prefs.setString(
           _claveCola(usuario),
-          jsonEncode([for (final l in logros) l.toJson()]),
+          jsonEncode([for (final l in reales) l.toJson()]),
         );
       }
     } catch (_) {}
@@ -385,19 +417,80 @@ List<Logro> detectarLogros(Referencia ref, ProgressSnapshot datos) {
   }
 
   final yaVistos = ref.hechos.toSet();
+  final ahora = horaDelServidor(datos);
   for (final c in datos.todos) {
-    if (c.completed && !yaVistos.contains(c.claveHecho)) {
+    // Lo que no es reciente no se celebra, pero tampoco se vuelve a mirar:
+    // [Referencia.de] lo apunta como hecho igualmente.
+    if (c.completed &&
+        !yaVistos.contains(c.claveHecho) &&
+        esReciente(c, ahora)) {
       out.add(Logro(
         id: nuevoIdLogro(),
         tipo: TipoLogro.desafio,
         titulo: c.title,
         xp: c.xpReward,
         scope: c.scope,
+        clave: c.claveHecho,
       ));
     }
   }
 
   return out;
+}
+
+/// La hora del servidor al contestar; la del móvil si no la manda.
+DateTime horaDelServidor(ProgressSnapshot datos) {
+  final t = datos.serverTime == null ? null : DateTime.tryParse(datos.serverTime!);
+  return t ?? DateTime.now();
+}
+
+/// ¿Se completó hace poco?
+///
+/// La comparación de fotos no sabe CUÁNDO pasó lo que encuentra: solo que ha
+/// cambiado desde la última vez que este aparato miró. Si el Daily se hizo en
+/// la web por la mañana y la app no se abre hasta la tarde, la app lo
+/// celebraba entonces, al terminar cualquier otra cosa. Esto lo corta: más de
+/// media hora es otra sesión, y ya se celebró donde ocurrió.
+///
+/// Sin `completedAt` (base de datos anterior a diciembre de 2026) todo es
+/// reciente, que es el comportamiento de antes.
+bool esReciente(Challenge c, DateTime ahora) {
+  final t = c.completedAt == null ? null : DateTime.tryParse(c.completedAt!);
+  if (t == null) return true;
+  return ahora.difference(t) <= kVentanaFrescura;
+}
+
+/// La cola, puesta al día con lo que acaba de contestar el servidor.
+///
+/// Un desafío pendiente solo sigue si la respuesta lo trae completado con la
+/// misma clave, es decir, del mismo periodo. El de un periodo que ya pasó no
+/// se puede enseñar sin mentir sobre cuándo se consiguió, y como el aviso no
+/// lleva fecha, al lado del de hoy parecía el mismo repetido. Tampoco quedan
+/// nunca dos con la misma clave, ni dos hitos de racha iguales.
+///
+/// Los saltos de nivel no se tocan: ya los funde [fusionarSaltos].
+List<Logro> conciliarCola(List<Logro> cola, ProgressSnapshot datos) {
+  final vigentes = {
+    for (final c in datos.todos)
+      if (c.completed) c.claveHecho,
+  };
+  final vistos = <String>{};
+
+  return [
+    for (final l in cola)
+      if (_sigue(l, vigentes, vistos)) l,
+  ];
+}
+
+bool _sigue(Logro l, Set<String> vigentes, Set<String> vistos) {
+  if (l.simulado) return true;
+  if (l.tipo == TipoLogro.desafio) {
+    final k = l.clave;
+    if (k == null || !vigentes.contains(k)) return false;
+    return vistos.add(k);
+  }
+  if (l.tipo == TipoLogro.racha) return vistos.add('racha|${l.dias}');
+  return true;
 }
 
 /// Deja UN solo salto de nivel en la cola, del principio del primero al final
@@ -451,6 +544,9 @@ Logro _fundir(Logro a, Logro b) {
     tipo: esRango ? TipoLogro.rango : TipoLogro.nivel,
     nivel: nivel,
     rango: rankForLevel(nivel).name,
+    // Un salto de mentira fundido con uno de verdad es de verdad: ese sí se
+    // tiene que guardar.
+    simulado: a.simulado && b.simulado,
     xpAntes: xpAntes,
     xpDespues: a.xpDespues >= b.xpDespues ? a.xpDespues : b.xpDespues,
   );

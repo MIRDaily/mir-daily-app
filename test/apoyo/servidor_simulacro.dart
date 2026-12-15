@@ -44,6 +44,9 @@ class ServidorSimulacro {
 
   bool sinRed = false;
 
+  /// Cuánto tarda `/finish` (para cerrar la pantalla a medias).
+  Duration retrasoFinish = Duration.zero;
+
   /// Cuánto tarda `/start` (para cancelar a medias).
   Duration retraso = Duration.zero;
   final peticiones = <(String, Map<String, dynamic>)>[];
@@ -209,6 +212,7 @@ class ServidorSimulacro {
           ]
         });
       case 'finish':
+        if (retrasoFinish > Duration.zero) await Future<void>.delayed(retrasoFinish);
         if (b['abandoned'] == true) {
           if (estado == 'active') estado = 'abandoned';
           return _json({'saved': false, 'abandoned': true});
@@ -257,6 +261,7 @@ Future<void> abrir(
   Size tam = const Size(400, 860),
   SimAMedida? aMedida,
   Widget? pantalla,
+  ProgressProvider? progreso,
 }) async {
   t.view.physicalSize = tam;
   t.view.devicePixelRatio = 1;
@@ -265,15 +270,35 @@ Future<void> abrir(
     providers: [
       Provider<ApiService>.value(value: s.api),
       ChangeNotifierProvider(create: (_) => SavedQuestionsProvider()),
-      ChangeNotifierProvider(create: (_) => ProgressProvider(s.api)),
+      ChangeNotifierProvider<ProgressProvider>(create: (_) => progreso ?? ProgressProvider(s.api)),
     ],
     child: MaterialApp(theme: AppTheme.lightTheme, home: pantalla ?? SimulacroScreen(aMedida: aMedida)),
   ));
   await asentar(t);
 }
 
-Future<void> continuar(WidgetTester t, ServidorSimulacro s, {Size tam = const Size(400, 860)}) async {
-  await abrir(t, s, tam: tam);
+/// Apunta cuándo se relee el progreso y cuándo se deja celebrar, junto a lo que ya había recibido el servidor.
+class ProgresoEspia extends ProgressProvider {
+  ProgresoEspia(this.servidor) : super(servidor.api);
+
+  final ServidorSimulacro servidor;
+  final pasos = <String>[];
+
+  @override
+  Future<void> refresh({bool trasActividad = false}) async =>
+      pasos.add('leer tras=$trasActividad finish=${servidor.de('finish').length} ${servidor.estado}');
+
+  @override
+  void permitirCelebracion() => pasos.add('celebrar');
+}
+
+Future<void> continuar(
+  WidgetTester t,
+  ServidorSimulacro s, {
+  Size tam = const Size(400, 860),
+  ProgressProvider? progreso,
+}) async {
+  await abrir(t, s, tam: tam, progreso: progreso);
   await t.tap(find.text('Continuar'));
   await asentar(t);
 }

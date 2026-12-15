@@ -285,6 +285,37 @@ void main() {
     await cerrar(t);
   });
 
+  testWidgets('al terminar: primero /finish, después se lee el progreso de nuevo y solo entonces se celebra', (t) async {
+    final s = ServidorSimulacro(n: 1)..respuestas = {1: {'questionId': 1, 'selectedIndex': 0}};
+    final progreso = ProgresoEspia(s);
+    await continuar(t, s, progreso: progreso);
+    s.sinRed = true;
+    await t.tap(find.text('Finalizar'));
+    await asentar(t);
+    expect(progreso.pasos, isEmpty, reason: 'si no se ha terminado, no hay nada que celebrar');
+    s.sinRed = false;
+    await asentar(t, 50); // que se vaya el aviso, que tapa el botón
+    await t.tap(find.text('Finalizar'));
+    await asentar(t, 20);
+    expect(progreso.pasos, ['leer tras=true finish=1 finished', 'celebrar']);
+    await cerrar(t);
+  });
+
+  testWidgets('si la pantalla se cierra mientras se corrige, el progreso se lee igual', (t) async {
+    final s = ServidorSimulacro(n: 1)
+      ..respuestas = {1: {'questionId': 1, 'selectedIndex': 0}}
+      ..retrasoFinish = const Duration(seconds: 2);
+    final progreso = ProgresoEspia(s);
+    await continuar(t, s, progreso: progreso);
+    await t.tap(find.text('Finalizar'));
+    await t.pump(const Duration(milliseconds: 300));
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 3));
+    expect(progreso.pasos, ['leer tras=true finish=1 finished', 'celebrar']);
+    expect(t.takeException(), isNull);
+    await cerrar(t);
+  });
+
   testWidgets('guardar y salir: queda a medias y el creador lo ofrece', (t) async {
     final s = ServidorSimulacro()..respuestas = {1: {'questionId': 1, 'selectedIndex': 0}};
     await continuar(t, s);

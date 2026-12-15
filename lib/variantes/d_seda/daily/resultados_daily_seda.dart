@@ -63,7 +63,8 @@ class _ResultadosDailySedaState extends State<ResultadosDailySeda> {
     // Fuera de la construcción: el provider avisa al refrescar.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _progreso?.refresh();
+      // Recién acabado el quiz, una lectura que ya estuviera en vuelo pudo salir antes de cerrarlo.
+      _progreso?.refresh(trasActividad: widget.desdeElQuiz);
       context.read<DailyProvider>().loadResults().whenComplete(() {
         if (mounted) setState(() => _cargado = true);
       });
